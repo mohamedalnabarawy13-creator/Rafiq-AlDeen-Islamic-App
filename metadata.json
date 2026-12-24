@@ -1,0 +1,6 @@
+{
+  "name": "رفيق الدين",
+  "description": "رفيق الدين الإسلامي — تطبيق إسلامي شامل للقرآن الكريم ومواقيت الصلاة والأذكار والأحاديث واسأل الشيخ والموسوعة الإسلامية",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}
