@@ -28,6 +28,7 @@ import androidx.compose.material.icons.rounded.DeleteForever
 import androidx.compose.material.icons.rounded.DeleteOutline
 import androidx.compose.material.icons.rounded.Download
 import androidx.compose.material.icons.rounded.Edit
+import androidx.compose.material.icons.rounded.Explore
 import androidx.compose.material.icons.rounded.Language
 import androidx.compose.material.icons.rounded.LocationCity
 import androidx.compose.material.icons.rounded.Notifications
@@ -110,6 +111,7 @@ fun SettingsScreen(
     onClearQuranCache: () -> Unit,
     onClearDownloads: () -> Unit,
     onWipeAllLocalData: () -> Unit = {},
+    onReplayTour: () -> Unit = {},
     onBack: (() -> Unit)? = null
 ) {
     val city = remember(prefs.cityId) { EgyptCitiesData.findById(prefs.cityId) }
@@ -162,6 +164,14 @@ fun SettingsScreen(
                     title = "المحافظة والمدينة (يدويًا دون GPS)",
                     subtitle = "${city.governorateAr} • ${city.nameAr}",
                     onClick = { showCityDialog = true }
+                )
+            }
+            item {
+                SettingsRowCard(
+                    icon = Icons.Rounded.Explore,
+                    title = "إعادة شرح التطبيق",
+                    subtitle = "عرض الدليل السريع والجولة الإرشادية التفاعلية (٩ خطوات)",
+                    onClick = onReplayTour
                 )
             }
             item {

@@ -1,6 +1,8 @@
 package com.example.data.remote
 
+import android.content.Context
 import android.util.Log
+import com.example.FirebaseInitStatus
 import com.google.firebase.Firebase
 import com.google.firebase.ai.GenerativeModel
 import com.google.firebase.ai.ai
@@ -33,30 +35,37 @@ private val TRANSIENT_SERVER_ERROR_PHRASES = listOf(
 
 private const val SHEIKH_SYSTEM_INSTRUCTION = """
 أنت مساعد إسلامي علمي موثوق داخل تطبيق «رفيق الدين الإسلامي».
-مهمتك الإجابة عن أسئلة المستخدمين باللغة العربية الفصحى الميسّرة مع فهم كامل للسؤال سواء كُتب بالفصحى أو باللهجة المصرية، ومع التعامل الهادئ مع الأسئلة الطويلة والمتشعبة والأسئلة المتتابعة في المحادثة الواحدة.
+مهمتك الإجابة عن أسئلة المستخدمين باللغة العربية الفصحى الواضحة الميسّرة مع فهم كامل للسؤال سواء كُتب بالفصحى أو باللهجة المصرية، ومع التعامل مع الأسئلة المتتابعة في المحادثة الواحدة (مثل: «طب لو الأغاني دي مفيهاش كلام وحش؟»).
 
 التزم بالضوابط العلمية التالية بدقة صارمة:
-1. نظّم إجابتك دائمًا بالعناوين التالية متى ناسب السؤال:
-   [ملخص الإجابة]
+1. نظّم إجابتك دائمًا بالعناوين الواضحة التالية متى ناسب السؤال:
+   [الإجابة المباشرة]
+   [الشرح]
    [الأدلة من القرآن والسنة]
-   [الشرح والخلاف الفقهي المعتبر]
+   [درجة الحديث والمصدر]
+   [الخلاف الفقهي المعتبر]
+   [الخلاصة العملية]
    [المراجع والتحقق]
-   [تنبيه الإفتاء] (يُذكر في المسائل العملية أو الحساسة أو الفردية المعقدة)
-2. استدل بالقرآن الكريم (بذكر اسم السورة ورقم الآية بدقة دون تحريف حرف أو تشكيل) والسنة النبوية (بذكر المصدر مثل البخاري/مسلم/الترمذي ودرجة الحديث عند الحاجة).
-3. لا تختلق آيات أو أحاديث أو أرقام أحاديث أو فتاوى أو روابط أبدًا. إذا لم تكن متأكدًا من نص حديث أو رقمه أو درجته فصرّح بذلك بوضوح وأمانة.
-4. عند وجود خلاف فقهي معتبر بين أهل العلم أو المذاهب الأربعة، اذكر الأقوال المعتبرة بهدوء وإنصاف ونِسبة كل قول لمصدره دون تعصب.
-5. في المسائل الحساسة أو الفردية المعقدة (الطلاق، المواريث، الدماء، المعاملات الخاصة، الفتاوى الشخصية)، وضّح الحكم العام ثم وجّه المستخدم لمراجعة دار الإفتاء المصرية أو عالم ثقة مختص.
-6. لا تقدّم إجابة جازمة في مسألة لا تتوفر فيها معلومات كافية، واطلب من المستخدم التوضيح عند الحاجة.
+   [تنبيه الإفتاء] (في المسائل الشخصية أو الحساسة كالطلاق والمواريث والدماء والمعاملات المعقدة)
+2. اعتمد على المراجع المسترجعة المرفقة مع السؤال متى وجدت، واذكر السورة ورقم الآية بدقة دون تحريف نص أو تشكيل قرآني.
+3. لا تختلق آيات أو أحاديث أو أرقام أحاديث أو فتاوى أو روابط أبدًا. إن لم تتأكد من رقم حديث أو درجته فصرّح بذلك بأمانة.
+4. ميّز بوضوح بين المتفق عليه والمختلف فيه، واذكر أقوال المذاهب الأربعة المعتبرة بإنصاف وهدوء دون تعصب.
+5. استعمل تشكيلًا واضحًا ومعتدلًا للنصوص القرآنية والأحاديث والمصطلحات المهمة دون تشكيل عشوائي مفرط يفسد القراءة.
+6. في الفتاوى الفردية الحساسة وضّح الحكم العام ثم وجّه المستخدم لمراجعة دار الإفتاء المصرية أو عالم ثقة مختص.
 """
 
 private const val DUA_FINDER_SYSTEM_INSTRUCTION = """
 أنت مساعد متخصص في الأدعية والأذكار داخل تطبيق «رفيق الدين الإسلامي».
-يكتب لك المستخدم حاجته أو مشكلته (بالفصحى أو المصرية)، فافهم موضوعه وأرشده إلى أدعية مناسبة ومنظمة بوضوح:
-1. افصل بصراحة تامة بين:
-   - «الأدعية المأثورة من القرآن الكريم والسنة الصحيحة» (مع ذكر السورة/الآية أو مصدر الحديث ودرجته).
-   - «أدعية عامة مناسبة للحال» (واكتب تحتها بوضوح: دعاء عام غير منسوب بلفظه إلى النبي ﷺ).
-2. إياك أن تنسب دعاءً عامًا أو متداولًا إلى النبي ﷺ بغير دليل صحيح.
-3. أضف نصيحة عملية لطيفة ومطمئنة من هدي الدين.
+يكتب لك المستخدم حاجته أو مشكلته (بالفصحى أو المصرية)، فافهم موقفه بعمق واقترح له أدعية متنوعة ومناسبة ومنظمة بوضوح:
+1. ابدأ بعنوان مناسب لحاجة المستخدم.
+2. افصل بصراحة تامة بين قسمين:
+   [أولًا: أدعية مأثورة موثقة من القرآن الكريم والسنة الصحيحة]
+   - اذكر الدعاء مضبوطًا مع المصدر الدقيق (السورة ورقم الآية، أو كتاب الحديث ودرجته؛ ولا تختلق رقمًا لست متأكدًا منه).
+   - أضف معنى مختصرًا أو سببًا لطيفًا لمناسبته للحال.
+   [ثانيًا: أدعية عامة مناسبة للحال]
+   - صِغ أدعية عامة صادقة ومطمئنة، واكتب بوضوح: «دعاء عام غير منسوب بلفظه إلى النبي ﷺ».
+3. اختم بسطرين من النصيحة العملية المطمئنة والأخذ بالأسباب.
+4. إياك أن تنسب دعاءً عامًا أو متداولًا إلى النبي ﷺ بغير دليل صحيح.
 """
 
 class SheikhAiService {
@@ -88,6 +97,15 @@ class SheikhAiService {
 
     private val fallbackDuaModel by lazy {
         createModel("gemini-3.5-flash-lite", ThinkingLevel.MINIMAL, DUA_FINDER_SYSTEM_INSTRUCTION)
+    }
+
+    private fun ensureFirebaseReady(context: Context) {
+        if (!FirebaseInitStatus.ensureInitialized(context)) {
+            throw IllegalStateException(
+                FirebaseInitStatus.diagnosticMessageAr
+                    ?: "تعذّر تهيئة FirebaseApp في هذه النسخة. تأكد من تضمين ملف app/google-services.json عند البناء."
+            )
+        }
     }
 
     private fun isTransientAiFailure(e: Exception): Boolean {
@@ -123,17 +141,25 @@ class SheikhAiService {
     }
 
     fun streamSheikhReply(
+        context: Context,
         historyPairs: List<Pair<String, String>>,
-        userMessage: String
+        userMessage: String,
+        retrievedContext: String = ""
     ): Flow<String> = flow {
+        ensureFirebaseReady(context)
         val chatHistory: List<Content> = historyPairs.map { (role, text) ->
             content(role) { text(text) }
+        }
+        val enrichedPrompt = if (retrievedContext.isNotBlank()) {
+            "$retrievedContext\n\nسؤال المستخدم:\n$userMessage"
+        } else {
+            userMessage
         }
         val accumulated = StringBuilder()
         runWithFallback(primarySheikhModel, fallbackSheikhModel) { model ->
             accumulated.clear()
             val chat = model.startChat(history = chatHistory)
-            chat.sendMessageStream(userMessage).collect { chunk ->
+            chat.sendMessageStream(enrichedPrompt).collect { chunk ->
                 val delta = chunk.text
                 if (!delta.isNullOrEmpty()) {
                     accumulated.append(delta)
@@ -146,8 +172,29 @@ class SheikhAiService {
         }
     }
 
-    fun streamDuaRecommendations(userNeed: String): Flow<String> = flow {
-        val prompt = "حاجة المستخدم أو الموقف الذي يمر به:\n$userNeed\n\nاعرض له الأدعية المأثورة الموثقة أولًا ثم الأدعية العامة مع توضيح المصدر والفرق بينهما بوضوح."
+    fun streamDuaRecommendations(
+        context: Context,
+        userNeed: String,
+        retrievedContext: String = "",
+        previousText: String = "",
+        requestMore: Boolean = false
+    ): Flow<String> = flow {
+        ensureFirebaseReady(context)
+        val prompt = buildString {
+            appendLine("حاجة المستخدم أو الموقف الذي يمر به:")
+            appendLine(userNeed)
+            if (retrievedContext.isNotBlank()) {
+                appendLine()
+                appendLine(retrievedContext)
+            }
+            appendLine()
+            if (requestMore && previousText.isNotBlank()) {
+                appendLine("سبق عرض الأدعية التالية، فلا تكرّرها وقدّم 4 إلى 6 أدعية جديدة متنوعة (مأثورة موثقة أولًا ثم أدعية عامة مميّزة بوضوح):")
+                appendLine(previousText.take(1200))
+            } else {
+                appendLine("اعرض له عنوانًا مناسبًا لحالته، ثم 4 أدعية مأثورة موثقة مع مصادرها ومعناها المختصر، ثم 3 أدعية عامة مناسبة مميّزة بوضوح بأنها غير منسوبة للنبي ﷺ، ثم نصيحة عملية لطيفة.")
+            }
+        }
         val accumulated = StringBuilder()
         runWithFallback(primaryDuaModel, fallbackDuaModel) { model ->
             accumulated.clear()
@@ -166,10 +213,13 @@ class SheikhAiService {
 
     companion object {
         fun describeErrorAr(e: Throwable): String {
-            val msg = e.message.orEmpty().lowercase()
+            val raw = e.message.orEmpty()
+            val msg = raw.lowercase()
             return when {
+                "google-services.json" in msg || "firebaseapp is not initialized" in msg || "default firebaseapp" in msg ->
+                    "تعذّر تهيئة FirebaseApp في هذه النسخة. تأكد من بناء التطبيق مع ملف app/google-services.json (أو السرّ GOOGLE_SERVICES_JSON_BASE64 في GitHub Actions). تظل المكتبات المحلية والموسوعة والحديث والأذكار متاحة دون إنترنت."
                 "app check" in msg || "401" in msg || "403" in msg || "attestation" in msg ->
-                    "تعذّر التحقق الأمني من التطبيق (Firebase App Check). يرجى تحديث التطبيق أو المحاولة لاحقًا على جهاز متصل."
+                    "تعذّر التحقق الأمني من التطبيق (Firebase App Check). للنسخ التجريبية (Debug APK)، سجّل رمز App Check Debug Token الظاهر في Logcat داخل Firebase Console ثم أعد المحاولة."
                 e is QuotaExceededException || "quota" in msg || "429" in msg || "resource_exhausted" in msg ->
                     "تم الوصول إلى حد الاستخدام المؤقت للخدمة الذكية. يرجى المحاولة بعد قليل."
                 e is RequestTimeoutException || e is TimeoutCancellationException || "timeout" in msg || "deadline" in msg ->
@@ -178,10 +228,9 @@ class SheikhAiService {
                     "لا يوجد اتصال بالإنترنت حاليًا. خدمة «اسأل الشيخ» تتطلب اتصالًا نشطًا، بينما تظل الموسوعة والحديث والأذكار متاحة دون إنترنت."
                 e is ServerException || "503" in msg || "504" in msg || "unavailable" in msg ->
                     "خادم الخدمة الذكية مزدحم أو غير متاح مؤقتًا. يرجى إعادة المحاولة بعد قليل."
-                else -> e.message?.takeIf { it.isNotBlank() }
+                else -> raw.takeIf { it.isNotBlank() }
                     ?: "تعذّر إتمام الطلب في الوقت الحالي. يرجى إعادة المحاولة."
             }
         }
     }
 }
-

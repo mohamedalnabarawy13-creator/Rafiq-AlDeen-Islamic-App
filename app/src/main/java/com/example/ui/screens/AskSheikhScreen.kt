@@ -7,7 +7,6 @@ import android.widget.Toast
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
@@ -26,11 +25,13 @@ import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.Send
+import androidx.compose.material.icons.rounded.AddComment
 import androidx.compose.material.icons.rounded.AutoAwesome
 import androidx.compose.material.icons.rounded.Bookmark
 import androidx.compose.material.icons.rounded.BookmarkBorder
 import androidx.compose.material.icons.rounded.ContentCopy
 import androidx.compose.material.icons.rounded.DeleteOutline
+import androidx.compose.material.icons.rounded.FormatSize
 import androidx.compose.material.icons.rounded.Share
 import androidx.compose.material3.AssistChip
 import androidx.compose.material3.CircularProgressIndicator
@@ -43,6 +44,7 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
@@ -50,13 +52,20 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.text.SpanStyle
+import androidx.compose.ui.text.buildAnnotatedString
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import com.example.data.local.FavoriteEntity
 import com.example.data.local.SheikhChatMessageEntity
 import com.example.domain.AiResponseState
 import com.example.ui.components.ErrorBanner
 import com.example.ui.components.SectionHeaderRow
 import com.example.ui.components.sharePlainText
+
+private val sheikhHeadingRegex = Regex("\\[(.*?)\\]")
 
 @Composable
 fun AskSheikhScreen(
@@ -70,9 +79,12 @@ fun AskSheikhScreen(
 ) {
     val context = LocalContext.current
     var inputText by remember { mutableStateOf("") }
+    var lastFailedQuestion by remember { mutableStateOf<String?>(null) }
+    var fontScaleSp by remember { mutableFloatStateOf(15.5f) }
     val listState = rememberLazyListState()
 
     val starters = listOf(
+        "هل الأغاني حرام؟ وما الخلاف المعتبر؟",
         "ما حكم جمع الصلاتين في السفر؟",
         "إزاي أخشع في الصلاة وأبطل سرحان؟",
         "ما الفرق بين الزكاة والصدقة بالأدلة؟",
@@ -93,18 +105,39 @@ fun AskSheikhScreen(
     ) {
         SectionHeaderRow(
             titleAr = "اسأل الشيخ",
-            subtitleAr = "مساعد إسلامي بالأدلة والمصادر والخلاف المعتبر",
+            subtitleAr = "مساعد إسلامي مرتبط بالموسوعة والمراجع والأدلة",
             onBack = onBack,
             trailing = {
+                IconButton(
+                    onClick = {
+                        fontScaleSp = when {
+                            fontScaleSp < 17f -> 18f
+                            fontScaleSp < 20f -> 21f
+                            else -> 15.5f
+                        }
+                    }
+                ) {
+                    Icon(Icons.Rounded.FormatSize, contentDescription = "تغيير حجم الخط")
+                }
                 if (messages.isNotEmpty()) {
-                    IconButton(onClick = onClearChat) {
+                    IconButton(onClick = {
+                        lastFailedQuestion = null
+                        onClearChat()
+                        Toast.makeText(context, "بدأت محادثة جديدة", Toast.LENGTH_SHORT).show()
+                    }) {
+                        Icon(Icons.Rounded.AddComment, contentDescription = "محادثة جديدة")
+                    }
+                    IconButton(onClick = {
+                        lastFailedQuestion = null
+                        onClearChat()
+                    }) {
                         Icon(Icons.Rounded.DeleteOutline, contentDescription = "مسح المحادثة")
                     }
                 }
             }
         )
 
-        // Honest scholarly disclaimer
+        // Honest scholarly + RAG grounding disclaimer
         Surface(
             modifier = Modifier
                 .fillMaxWidth()
@@ -113,10 +146,11 @@ fun AskSheikhScreen(
             color = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.65f)
         ) {
             Text(
-                text = "تنبيه علمي (يتطلب إنترنت • مؤمّن عبر Firebase App Check): ينظّم المساعد إجابته إلى ملخص وأدلة وخلاف فقهي ومراجع. في الفتاوى الشخصية الحساسة (الطلاق، المواريث...) يُرجى مراجعة دار الإفتاء المصرية.",
+                text = "تنبيه علمي (يتطلب إنترنت • مؤمّن عبر Firebase App Check): يبحث التطبيق أولًا في مراجع الموسوعة والحديث المحلية ثم يصوغ إجابة منظّمة (الإجابة المباشرة، الشرح، الأدلة، الخلاف المعتبر، المراجع). في الفتاوى الشخصية الحساسة راجع دار الإفتاء المصرية.",
                 style = MaterialTheme.typography.labelSmall,
                 color = MaterialTheme.colorScheme.onPrimaryContainer,
-                modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp)
+                modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp),
+                lineHeight = 18.sp
             )
         }
 
@@ -128,12 +162,14 @@ fun AskSheikhScreen(
                 .fillMaxWidth()
                 .weight(1f),
             contentPadding = PaddingValues(horizontal = 16.dp, vertical = 8.dp),
-            verticalArrangement = Arrangement.spacedBy(10.dp)
+            verticalArrangement = Arrangement.spacedBy(12.dp)
         ) {
             if (messages.isEmpty() && aiState !is AiResponseState.Loading && aiState !is AiResponseState.Streaming) {
                 item {
                     Column(
-                        modifier = Modifier.fillMaxWidth().padding(vertical = 20.dp),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(vertical = 20.dp),
                         horizontalAlignment = Alignment.CenterHorizontally,
                         verticalArrangement = Arrangement.spacedBy(10.dp)
                     ) {
@@ -149,13 +185,16 @@ fun AskSheikhScreen(
                             color = MaterialTheme.colorScheme.onBackground
                         )
                         Text(
-                            "أمثلة للبدء:",
+                            "يفهم السياق في الأسئلة المتتابعة — جرّب البدء بسؤال:",
                             style = MaterialTheme.typography.labelSmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant
                         )
                         starters.forEach { q ->
                             AssistChip(
-                                onClick = { onSendQuestion(q) },
+                                onClick = {
+                                    lastFailedQuestion = q
+                                    onSendQuestion(q)
+                                },
                                 label = { Text(q, style = MaterialTheme.typography.bodySmall) }
                             )
                         }
@@ -178,7 +217,7 @@ fun AskSheikhScreen(
                         ),
                         color = if (isUser) MaterialTheme.colorScheme.primaryContainer else MaterialTheme.colorScheme.surface,
                         modifier = Modifier
-                            .widthIn(max = 320.dp)
+                            .widthIn(max = if (isUser) 300.dp else 340.dp)
                             .border(
                                 width = 1.dp,
                                 color = if (isUser) MaterialTheme.colorScheme.primary.copy(alpha = 0.2f)
@@ -187,16 +226,24 @@ fun AskSheikhScreen(
                             )
                     ) {
                         Column(modifier = Modifier.padding(14.dp)) {
-                            Text(
-                                text = msg.text,
-                                style = MaterialTheme.typography.bodyMedium,
-                                color = if (isUser) MaterialTheme.colorScheme.onPrimaryContainer else MaterialTheme.colorScheme.onSurface
-                            )
-                            if (!isUser) {
+                            if (isUser) {
+                                Text(
+                                    text = msg.text,
+                                    fontSize = fontScaleSp.sp,
+                                    lineHeight = (fontScaleSp * 1.55f).sp,
+                                    color = MaterialTheme.colorScheme.onPrimaryContainer
+                                )
+                            } else {
+                                FormattedSheikhText(
+                                    text = msg.text,
+                                    fontSizeSp = fontScaleSp
+                                )
                                 val favKey = "sheikh:${msg.id}"
                                 val isSaved = favorites.any { it.key == favKey }
                                 Row(
-                                    modifier = Modifier.fillMaxWidth().padding(top = 6.dp),
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .padding(top = 6.dp),
                                     horizontalArrangement = Arrangement.End
                                 ) {
                                     IconButton(onClick = {
@@ -206,7 +253,7 @@ fun AskSheikhScreen(
                                             "إجابة الشيخ",
                                             title,
                                             msg.text,
-                                            "اسأل الشيخ (Firebase AI Logic)"
+                                            "اسأل الشيخ (مرتبط بالمراجع المحلية + Firebase AI Logic)"
                                         )
                                         Toast.makeText(
                                             context,
@@ -218,7 +265,7 @@ fun AskSheikhScreen(
                                             if (isSaved) Icons.Rounded.Bookmark else Icons.Rounded.BookmarkBorder,
                                             contentDescription = "حفظ الإجابة",
                                             tint = if (isSaved) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
-                                            modifier = Modifier.size(18.dp)
+                                            modifier = Modifier.size(20.dp)
                                         )
                                     }
                                     IconButton(onClick = {
@@ -226,12 +273,12 @@ fun AskSheikhScreen(
                                         cb.setPrimaryClip(ClipData.newPlainText("إجابة", msg.text))
                                         Toast.makeText(context, "تم نسخ الإجابة", Toast.LENGTH_SHORT).show()
                                     }) {
-                                        Icon(Icons.Rounded.ContentCopy, contentDescription = "نسخ", modifier = Modifier.size(18.dp))
+                                        Icon(Icons.Rounded.ContentCopy, contentDescription = "نسخ", modifier = Modifier.size(20.dp))
                                     }
                                     IconButton(onClick = {
                                         sharePlainText(context, "إجابة من اسأل الشيخ", "${msg.text}\n\n— تطبيق رفيق الدين الإسلامي")
                                     }) {
-                                        Icon(Icons.Rounded.Share, contentDescription = "مشاركة", modifier = Modifier.size(18.dp))
+                                        Icon(Icons.Rounded.Share, contentDescription = "مشاركة", modifier = Modifier.size(20.dp))
                                     }
                                 }
                             }
@@ -245,7 +292,7 @@ fun AskSheikhScreen(
                     Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.padding(8.dp)) {
                         CircularProgressIndicator(modifier = Modifier.size(20.dp), strokeWidth = 2.dp)
                         Spacer(Modifier.width(10.dp))
-                        Text("جارٍ البحث في الأدلة وصياغة الإجابة...", style = MaterialTheme.typography.bodySmall)
+                        Text("جارٍ البحث في المراجع المحلية وصياغة الإجابة...", style = MaterialTheme.typography.bodySmall)
                     }
                 }
             }
@@ -259,18 +306,25 @@ fun AskSheikhScreen(
                             .fillMaxWidth()
                             .border(1.dp, MaterialTheme.colorScheme.primary.copy(alpha = 0.35f), RoundedCornerShape(18.dp))
                     ) {
-                        Text(
-                            text = aiState.text,
-                            style = MaterialTheme.typography.bodyMedium,
-                            modifier = Modifier.padding(14.dp)
-                        )
+                        Column(modifier = Modifier.padding(14.dp)) {
+                            FormattedSheikhText(text = aiState.text, fontSizeSp = fontScaleSp)
+                        }
                     }
                 }
             }
 
             if (aiState is AiResponseState.Error) {
                 item {
-                    ErrorBanner(messageAr = aiState.messageAr)
+                    ErrorBanner(
+                        messageAr = aiState.messageAr,
+                        onRetry = {
+                            val retryQ = lastFailedQuestion
+                                ?: messages.lastOrNull { it.role == "user" }?.text
+                            if (!retryQ.isNullOrBlank()) {
+                                onSendQuestion(retryQ)
+                            }
+                        }
+                    )
                 }
             }
         }
@@ -289,10 +343,12 @@ fun AskSheikhScreen(
                 OutlinedTextField(
                     value = inputText,
                     onValueChange = { inputText = it },
-                    placeholder = { Text("اكتب سؤالك هنا...") },
+                    placeholder = { Text("اكتب سؤالك هنا أو استكمل النقاش...") },
                     maxLines = 4,
                     shape = RoundedCornerShape(20.dp),
-                    modifier = Modifier.weight(1f).testTag("sheikh_question_input")
+                    modifier = Modifier
+                        .weight(1f)
+                        .testTag("sheikh_question_input")
                 )
                 Spacer(Modifier.width(8.dp))
                 val busy = aiState is AiResponseState.Loading || aiState is AiResponseState.Streaming
@@ -305,9 +361,12 @@ fun AskSheikhScreen(
                         onClick = {
                             val q = inputText.trim()
                             inputText = ""
+                            lastFailedQuestion = q
                             onSendQuestion(q)
                         },
-                        modifier = Modifier.size(50.dp).testTag("sheikh_send_button")
+                        modifier = Modifier
+                            .size(50.dp)
+                            .testTag("sheikh_send_button")
                     ) {
                         Icon(
                             imageVector = Icons.AutoMirrored.Rounded.Send,
@@ -319,4 +378,38 @@ fun AskSheikhScreen(
             }
         }
     }
+}
+
+@Composable
+private fun FormattedSheikhText(text: String, fontSizeSp: Float) {
+    val headingColor = MaterialTheme.colorScheme.primary
+    val bodyColor = MaterialTheme.colorScheme.onSurface
+    val styled = remember(text, headingColor, bodyColor) {
+        buildAnnotatedString {
+            val lines = text.split('\n')
+            lines.forEachIndexed { idx, line ->
+                val trimmed = line.trim()
+                if (sheikhHeadingRegex.matches(trimmed)) {
+                    withStyle(
+                        SpanStyle(
+                            color = headingColor,
+                            fontWeight = FontWeight.Bold
+                        )
+                    ) {
+                        append(trimmed.removePrefix("[").removeSuffix("]"))
+                    }
+                } else {
+                    withStyle(SpanStyle(color = bodyColor)) {
+                        append(line)
+                    }
+                }
+                if (idx < lines.lastIndex) append('\n')
+            }
+        }
+    }
+    Text(
+        text = styled,
+        fontSize = fontSizeSp.sp,
+        lineHeight = (fontSizeSp * 1.65f).sp
+    )
 }

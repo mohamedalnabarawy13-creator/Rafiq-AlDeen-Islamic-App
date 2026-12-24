@@ -14,7 +14,10 @@ import com.example.data.local.FavoriteEntity
 import com.example.data.local.KhatmaPlanEntity
 import com.example.data.local.LibraryBookmarkEntity
 import com.example.data.local.OfflinePackEntity
+import com.example.data.local.PrayerAlarmKeys
+import com.example.data.local.PrayerAlarmPref
 import com.example.data.local.PrayerAlertMode
+import com.example.data.local.PrayerSlotAlert
 import com.example.data.local.PrayerTimesCacheEntity
 import com.example.data.local.QuizAttemptEntity
 import com.example.data.local.RafeeqDatabase
@@ -35,6 +38,7 @@ import com.example.domain.EncyclopediaData
 import com.example.domain.GlobalEncyclopedia25Data
 import com.example.domain.GlobalSearchEngine
 import com.example.domain.IslamicKnowledgeData
+import com.example.domain.IslamicRagRetriever
 import com.example.domain.IslamicWorshipAndHadithData
 import com.example.domain.PrayerTimeCalculator
 import com.example.domain.PrayerTimeSlot
@@ -46,6 +50,7 @@ import com.example.domain.QuranPaperTheme
 import com.example.domain.RadioStation
 import com.example.domain.ReciterInfo
 import com.example.domain.UnifiedSearchResult
+import com.example.notifications.AdhanAlarmManager
 import com.example.notifications.ReminderScheduler
 import com.example.ui.theme.AppThemeMode
 import kotlinx.coroutines.CancellationException
@@ -131,6 +136,19 @@ class RafeeqViewModel(application: Application) : AndroidViewModel(application) 
 
     private val _quranError = MutableStateFlow<String?>(null)
     val quranError: StateFlow<String?> = _quranError.asStateFlow()
+
+    // 604-page Mushaf cache & status
+    private val _pagesCache = MutableStateFlow<Map<Int, List<QuranAyahDisplay>>>(emptyMap())
+    val pagesCache: StateFlow<Map<Int, List<QuranAyahDisplay>>> = _pagesCache.asStateFlow()
+
+    private val _pageLoadingSet = MutableStateFlow<Set<Int>>(emptySet())
+    val pageLoadingSet: StateFlow<Set<Int>> = _pageLoadingSet.asStateFlow()
+
+    private val _pageErrors = MutableStateFlow<Map<Int, String>>(emptyMap())
+    val pageErrors: StateFlow<Map<Int, String>> = _pageErrors.asStateFlow()
+
+    private val _activeTourStep = MutableStateFlow<Int?>(null)
+    val activeTourStep: StateFlow<Int?> = _activeTourStep.asStateFlow()
 
     private val _quranSearchResults = MutableStateFlow<List<QuranAyahDisplay>>(emptyList())
     val quranSearchResults: StateFlow<List<QuranAyahDisplay>> = _quranSearchResults.asStateFlow()
@@ -313,6 +331,38 @@ class RafeeqViewModel(application: Application) : AndroidViewModel(application) 
         viewModelScope.launch { prefsRepo.updateAudioVolume(vol) }
     }
 
+    fun completeWelcomeOverview(startTour: Boolean) {
+        viewModelScope.launch {
+            prefsRepo.completeWelcomeOverview()
+            if (startTour) {
+                _activeTourStep.value = 0
+            } else {
+                prefsRepo.setTourCompleted(true)
+            }
+        }
+    }
+
+    fun startGuidedTour() {
+        _activeTourStep.value = 0
+    }
+
+    fun setTourStep(step: Int?) {
+        _activeTourStep.value = step
+        if (step == null) {
+            viewModelScope.launch { prefsRepo.setTourCompleted(true) }
+        }
+    }
+
+    fun updatePrayerAlarm(prayerKey: String, enabled: Boolean, mode: PrayerSlotAlert) {
+        viewModelScope.launch {
+            prefsRepo.updatePrayerAlarm(prayerKey, enabled, mode)
+            val updatedMap = prefs.value.prayerAlarms.toMutableMap().apply {
+                put(prayerKey, PrayerAlarmPref(enabled, mode))
+            }
+            AdhanAlarmManager.rescheduleAll(getApplication(), _prayerTimes.value, updatedMap)
+        }
+    }
+
     fun updatePrayerAlertMode(mode: PrayerAlertMode) {
         viewModelScope.launch { prefsRepo.updatePrayerAlertMode(mode) }
     }
@@ -434,13 +484,81 @@ class RafeeqViewModel(application: Application) : AndroidViewModel(application) 
         viewModelScope.launch {
             prefsRepo.saveLastQuranPosition(target, surahInfo.startPage)
             loadSurahContent(target)
+            loadPageContent(surahInfo.startPage)
         }
     }
 
     fun jumpToPage(page: Int) {
-        val clamped = page.coerceIn(1, 604)
-        val surah = QuranMetadata.surahs.lastOrNull { it.startPage <= clamped } ?: QuranMetadata.surahs.first()
-        openSurah(surah.number)
+        val clamped = page.coerceIn(1, QuranMetadata.TOTAL_PAGES)
+        val surah = QuranMetadata.surahByPage(clamped)
+        _currentSurahNumber.value = surah.number
+        viewModelScope.launch {
+            prefsRepo.saveLastQuranPosition(surah.number, clamped)
+            loadPageContent(clamped)
+        }
+    }
+
+    fun onMushafPageChanged(page: Int) {
+        val clamped = page.coerceIn(1, QuranMetadata.TOTAL_PAGES)
+        val surah = QuranMetadata.surahByPage(clamped)
+        if (_currentSurahNumber.value != surah.number) {
+            _currentSurahNumber.value = surah.number
+        }
+        viewModelScope.launch {
+            prefsRepo.saveLastQuranPosition(surah.number, clamped)
+        }
+    }
+
+    fun loadPageContent(page: Int) {
+        val clamped = page.coerceIn(1, QuranMetadata.TOTAL_PAGES)
+        if (_pagesCache.value.containsKey(clamped) || clamped in _pageLoadingSet.value) return
+        viewModelScope.launch {
+            _pageLoadingSet.value = _pageLoadingSet.value + clamped
+            _pageErrors.value = _pageErrors.value - clamped
+            try {
+                val cached = db.quranCacheDao().getPage(clamped)
+                if (cached.isNotEmpty()) {
+                    val mapped = cached.map { it.toDisplay(QuranMetadata.surahByNumber(it.surahNumber).nameAr) }
+                    _pagesCache.value = _pagesCache.value + (clamped to mapped)
+                    return@launch
+                }
+
+                val resp = NetworkClient.quranApi.getPageUthmani(clamped)
+                val dtos = resp.data?.ayahs.orEmpty()
+                if (dtos.isEmpty()) {
+                    _pageErrors.value = _pageErrors.value + (clamped to "لم تتوفر بيانات الصفحة $clamped من المصدر الرسمي حاليًا.")
+                    return@launch
+                }
+
+                val entities = dtos.mapNotNull { dto ->
+                    val global = dto.number ?: return@mapNotNull null
+                    val sNum = dto.surah?.number ?: QuranMetadata.surahByPage(clamped).number
+                    val inSurah = dto.numberInSurah ?: return@mapNotNull null
+                    val txt = dto.text ?: return@mapNotNull null
+                    CachedAyahEntity(
+                        globalNumber = global,
+                        surahNumber = sNum,
+                        numberInSurah = inSurah,
+                        textUthmani = txt,
+                        tafsirMuyassar = null,
+                        page = dto.page ?: clamped,
+                        juz = dto.juz ?: QuranMetadata.juzByPage(clamped),
+                        hizbQuarter = dto.hizbQuarter ?: 1
+                    )
+                }
+                db.quranCacheDao().upsertAyahs(entities)
+                val mapped = entities.map { it.toDisplay(QuranMetadata.surahByNumber(it.surahNumber).nameAr) }
+                _pagesCache.value = _pagesCache.value + (clamped to mapped)
+                refreshStorageStats()
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                Log.w(TAG, "Failed to load Mushaf page $clamped", e)
+                _pageErrors.value = _pageErrors.value + (clamped to "تعذّر تحميل صفحة ${QuranMetadata.toArabicDigits(clamped)}. تحقّق من الاتصال بالإنترنت وأعد المحاولة (تُحفظ محليًا بعد أول تحميل).")
+            } finally {
+                _pageLoadingSet.value = _pageLoadingSet.value - clamped
+            }
+        }
     }
 
     fun loadSurahContent(surahNumber: Int) {
@@ -636,17 +754,10 @@ class RafeeqViewModel(application: Application) : AndroidViewModel(application) 
             _audioDirectoryError.value = null
             try {
                 val recResp = NetworkClient.mp3QuranApi.getReciters("ar")
-                val parsedReciters = recResp.reciters.mapNotNull { dto ->
-                    val id = dto.id ?: return@mapNotNull null
+                val parsedReciters = recResp.reciters.flatMap { dto ->
+                    val baseId = dto.id ?: return@flatMap emptyList()
                     val name = dto.name?.trim().orEmpty()
-                    val moshaf = dto.moshaf.firstOrNull { !it.server.isNullOrBlank() && (it.surahTotal ?: 0) >= 30 }
-                        ?: dto.moshaf.firstOrNull { !it.server.isNullOrBlank() }
-                        ?: return@mapNotNull null
-                    val server = moshaf.server!!.let { if (it.endsWith("/")) it else "$it/" }
-                    val surahs = moshaf.surahList.orEmpty()
-                        .split(",")
-                        .mapNotNull { it.trim().toIntOrNull() }
-                        .ifEmpty { (1..114).toList() }
+                    if (name.isBlank()) return@flatMap emptyList()
                     val country = when {
                         name.contains("المنشاوي") || name.contains("الحصري") || name.contains("عبد الباسط") ||
                             name.contains("مصطفى إسماعيل") || name.contains("البنا") || name.contains("نعينع") -> "مصر"
@@ -655,21 +766,30 @@ class RafeeqViewModel(application: Application) : AndroidViewModel(application) 
                         name.contains("العفاسي") -> "الكويت"
                         else -> "العالم الإسلامي"
                     }
-                    ReciterInfo(
-                        id = id,
-                        nameAr = name,
-                        riwayahAr = moshaf.name ?: "حفص عن عاصم",
-                        serverUrl = server,
-                        availableSurahs = surahs,
-                        countryTagAr = country
-                    )
+                    dto.moshaf.mapIndexedNotNull { idx, moshaf ->
+                        val rawServer = moshaf.server?.trim().orEmpty()
+                        if (rawServer.isBlank()) return@mapIndexedNotNull null
+                        val server = if (rawServer.endsWith("/")) rawServer else "$rawServer/"
+                        val surahs = moshaf.surahList.orEmpty()
+                            .split(",")
+                            .mapNotNull { it.trim().toIntOrNull() }
+                            .ifEmpty { (1..114).toList() }
+                        ReciterInfo(
+                            id = moshaf.id ?: (baseId * 100 + idx),
+                            nameAr = name,
+                            riwayahAr = moshaf.name?.trim().orEmpty().ifBlank { "حفص عن عاصم" },
+                            serverUrl = server,
+                            availableSurahs = surahs,
+                            countryTagAr = country
+                        )
+                    }
                 }
 
-                // Prioritize trusted Egyptian, Saudi, and Arab reciters requested by the user.
+                // Prioritize trusted Egyptian, Saudi, and Arab reciters while preserving multiple riwayat per reciter.
                 val sorted = parsedReciters.sortedByDescending { rec ->
                     val idx = preferredReciterKeywords.indexOfFirst { kw -> rec.nameAr.contains(kw) }
                     if (idx >= 0) 100 - idx else 0
-                }.take(40)
+                }.take(90)
                 _reciters.value = sorted
 
                 val radResp = NetworkClient.mp3QuranApi.getRadios("ar")
@@ -925,8 +1045,11 @@ class RafeeqViewModel(application: Application) : AndroidViewModel(application) 
             db.sheikhChatDao().insert(SheikhChatMessageEntity(role = "user", text = clean))
             _sheikhAiState.value = AiResponseState.Loading
             try {
+                val ragBlock = IslamicRagRetriever.formatContextBlock(
+                    IslamicRagRetriever.retrieveForSheikh(clean, maxSnippets = 5)
+                )
                 var finalAnswer = ""
-                aiService.streamSheikhReply(historySnapshot, clean).collect { partial ->
+                aiService.streamSheikhReply(getApplication(), historySnapshot, clean, ragBlock).collect { partial ->
                     finalAnswer = partial
                     _sheikhAiState.value = AiResponseState.Streaming(partial)
                 }
@@ -959,8 +1082,11 @@ class RafeeqViewModel(application: Application) : AndroidViewModel(application) 
         viewModelScope.launch {
             _duaAiState.value = AiResponseState.Loading
             try {
+                val ragBlock = IslamicRagRetriever.formatContextBlock(
+                    IslamicRagRetriever.retrieveForDua(clean, maxSnippets = 5)
+                )
                 var finalAnswer = ""
-                aiService.streamDuaRecommendations(clean).collect { partial ->
+                aiService.streamDuaRecommendations(getApplication(), clean, ragBlock).collect { partial ->
                     finalAnswer = partial
                     _duaAiState.value = AiResponseState.Streaming(partial)
                 }
@@ -972,6 +1098,39 @@ class RafeeqViewModel(application: Application) : AndroidViewModel(application) 
                 throw e
             } catch (e: Exception) {
                 Log.e(TAG, "DuaFinder failed", e)
+                _duaAiState.value = AiResponseState.Error(SheikhAiService.describeErrorAr(e))
+            }
+        }
+    }
+
+    fun findMoreDuas(need: String, previousText: String) {
+        val clean = need.trim()
+        if (clean.isEmpty()) return
+        viewModelScope.launch {
+            _duaAiState.value = AiResponseState.Loading
+            try {
+                val ragBlock = IslamicRagRetriever.formatContextBlock(
+                    IslamicRagRetriever.retrieveForDua(clean, maxSnippets = 5)
+                )
+                var finalAnswer = ""
+                aiService.streamDuaRecommendations(
+                    context = getApplication(),
+                    userNeed = clean,
+                    retrievedContext = ragBlock,
+                    previousText = previousText,
+                    requestMore = true
+                ).collect { partial ->
+                    finalAnswer = partial
+                    _duaAiState.value = AiResponseState.Streaming(partial)
+                }
+                _duaAiState.value = AiResponseState.Success(finalAnswer)
+            } catch (e: TimeoutCancellationException) {
+                Log.e(TAG, "DuaFinder more timed out", e)
+                _duaAiState.value = AiResponseState.Error(SheikhAiService.describeErrorAr(e))
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                Log.e(TAG, "DuaFinder more failed", e)
                 _duaAiState.value = AiResponseState.Error(SheikhAiService.describeErrorAr(e))
             }
         }

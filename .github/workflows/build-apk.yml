@@ -87,13 +87,18 @@ jobs:
               -dname "CN=Android Debug,O=Android,C=US"
           fi
 
-      - name: Check Firebase configuration presence
+      - name: Check or restore Firebase configuration
         shell: bash
+        env:
+          GOOGLE_SERVICES_JSON_BASE64: ${{ secrets.GOOGLE_SERVICES_JSON_BASE64 }}
         run: |
           if [ -f "app/google-services.json" ]; then
             echo "Found app/google-services.json."
+          elif [ -n "$GOOGLE_SERVICES_JSON_BASE64" ]; then
+            echo "Restoring app/google-services.json from GOOGLE_SERVICES_JSON_BASE64 secret..."
+            printf '%s' "$GOOGLE_SERVICES_JSON_BASE64" | base64 --decode > app/google-services.json
           else
-            echo "::warning::app/google-services.json is missing. Build can continue via passthrough, but Firebase AI Logic & App Check require it at runtime."
+            echo "::warning::app/google-services.json is missing. Without it (or the GOOGLE_SERVICES_JSON_BASE64 secret), Firebase AI Logic ('اسأل الشيخ' and 'الدعاء حسب حاجتك') will report FirebaseApp not initialized at runtime."
           fi
 
       - name: Run Unit Tests

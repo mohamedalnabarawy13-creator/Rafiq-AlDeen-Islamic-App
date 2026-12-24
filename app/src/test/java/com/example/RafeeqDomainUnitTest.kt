@@ -1,19 +1,25 @@
 package com.example
 
+import com.example.data.local.PrayerAlarmKeys
 import com.example.domain.AppSection
 import com.example.domain.ContentVersionRegistry
 import com.example.domain.EgyptCitiesData
 import com.example.domain.EncyclopediaData
 import com.example.domain.ExpandedAdhkarAndDailyData
+import com.example.domain.ExpandedDuaCatalog
+import com.example.domain.ExpandedHadithCatalog
 import com.example.domain.GlobalEncyclopedia25Data
 import com.example.domain.GlobalSearchEngine
 import com.example.domain.HadithSciencesData
 import com.example.domain.IslamicKnowledgeData
 import com.example.domain.IslamicLearningData
+import com.example.domain.IslamicRagRetriever
 import com.example.domain.PrayerTimeCalculator
 import com.example.domain.ProphetsAndCompanionsData
 import com.example.domain.QuizAndGuidanceData
 import com.example.domain.QuranMetadata
+import com.example.domain.RevelationReasonStatus
+import com.example.domain.SurahStoriesData
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
@@ -227,6 +233,96 @@ class RafeeqDomainUnitTest {
         assertTrue(ContentVersionRegistry.supportedLanguages.any { it.code == "ar" && it.isEnabled && it.isRtl })
         assertTrue(ContentVersionRegistry.supportedLanguages.filter { it.code != "ar" }.all { !it.isEnabled })
         assertTrue(ContentVersionRegistry.connectedSources.all { it.url.startsWith("https://") })
+    }
+
+    @Test
+    fun islamicRagRetriever_normalizesAndExpandsEgyptianDialect() {
+        val norm = IslamicRagRetriever.normalizeArabic("الصَّلَاةُ عَلَى النَّبِيِّ ﷺ")
+        assertFalse(norm.contains("َّ"))
+        val sadTokens = IslamicRagRetriever.extractTokens("أنا زعلان ومخنوق")
+        assertTrue(sadTokens.contains("حزن"))
+        assertTrue(sadTokens.contains("هم"))
+        val duaHits = IslamicRagRetriever.retrieveForDua("زعلان ومخنوق")
+        assertTrue("Expected relevant dua hits for dialect query", duaHits.isNotEmpty())
+        val sheikhHits = IslamicRagRetriever.retrieveForSheikh("هل الأغاني حرام؟")
+        assertTrue(IslamicRagRetriever.formatContextBlock(duaHits).contains("مراجع موثقة"))
+        // Sheikh RAG either finds verified hits or returns empty cleanly without throwing
+        assertTrue(sheikhHits.all { it.score >= 2 })
+    }
+
+    @Test
+    fun expandedHadithCatalog_covers16CategoriesWithUniqueIds() {
+        val actualCategories = ExpandedHadithCatalog.categories.filter { it != "الكل" }
+        assertEquals(16, actualCategories.size)
+        val all = ExpandedHadithCatalog.allHadiths
+        assertEquals(all.size, all.map { it.id }.distinct().size)
+        actualCategories.forEach { cat ->
+            val count = ExpandedHadithCatalog.countInCategory(cat)
+            assertTrue("Category '$cat' should have at least 1 hadith", count >= 1)
+        }
+        assertTrue(all.all { it.textAr.isNotBlank() && it.sourceBookAr.isNotBlank() && it.gradeAr.isNotBlank() })
+        assertTrue(ExpandedHadithCatalog.filterBy("الصلاة", "السجود").isNotEmpty())
+    }
+
+    @Test
+    fun expandedDuaCatalog_covers16CategoriesAndSeparatesMaathur() {
+        val actualCategories = ExpandedDuaCatalog.categories.filter { it != "الكل" }
+        assertEquals(16, actualCategories.size)
+        val all = ExpandedDuaCatalog.allDuas
+        assertEquals(all.size, all.map { it.id }.distinct().size)
+        actualCategories.forEach { cat ->
+            assertTrue("Dua category '$cat' should have at least 1 dua", ExpandedDuaCatalog.countInCategory(cat) >= 1)
+        }
+        assertTrue(all.any { it.isMaathur })
+        assertTrue(all.any { !it.isMaathur })
+        assertTrue(ExpandedDuaCatalog.filterBy("الكل", true, "").all { it.isMaathur })
+        assertTrue(ExpandedDuaCatalog.filterBy("الكل", false, "").all { !it.isMaathur })
+    }
+
+    @Test
+    fun surahStoriesData_hasAll114SurahsWithHonestStatuses() {
+        val stories = SurahStoriesData.allStories
+        assertEquals(114, stories.size)
+        assertEquals(QuranMetadata.surahs.map { it.number }, stories.map { it.surahNumber })
+        stories.forEach { st ->
+            assertTrue(st.contextAndStoryAr.isNotBlank())
+            assertTrue(st.sourceAr.isNotBlank())
+            assertTrue(st.reasonStatus in RevelationReasonStatus.entries)
+        }
+        assertTrue(stories.any { it.reasonStatus == RevelationReasonStatus.AUTHENTIC })
+        assertTrue(stories.any { it.reasonStatus == RevelationReasonStatus.GENERAL_CONTEXT })
+        assertEquals(18, SurahStoriesData.storyBySurah(18).surahNumber)
+    }
+
+    @Test
+    fun quranMetadata_mushafHelpersFormatCorrectly() {
+        assertEquals("الحزب ٥٤", QuranMetadata.formatHizbQuarterLabel(213))
+        assertEquals("١/٤ الحزب ٥٤", QuranMetadata.formatHizbQuarterLabel(214))
+        assertEquals("١/٢ الحزب ٥٤", QuranMetadata.formatHizbQuarterLabel(215))
+        assertEquals("٣/٤ الحزب ٥٤", QuranMetadata.formatHizbQuarterLabel(216))
+        assertEquals("الجزء السابع والعشرون", QuranMetadata.juzNameByNumber(27))
+        assertEquals(27, QuranMetadata.juzByPage(534))
+        assertEquals(56, QuranMetadata.surahByPage(534).number)
+    }
+
+    @Test
+    fun multiCityQiblaBearings_areGeographicallyReasonable() {
+        val cairo = EgyptCitiesData.findById("cairo_cairo")
+        val alex = EgyptCitiesData.findById("alex_alex")
+        val aswan = EgyptCitiesData.findById("aswan")
+        val bCairo = PrayerTimeCalculator.qiblaBearingDegrees(cairo.latitude, cairo.longitude)
+        val bAlex = PrayerTimeCalculator.qiblaBearingDegrees(alex.latitude, alex.longitude)
+        val bAswan = PrayerTimeCalculator.qiblaBearingDegrees(aswan.latitude, aswan.longitude)
+        assertTrue("Cairo bearing unexpected: $bCairo", bCairo in 134.0..139.0)
+        assertTrue("Alexandria bearing unexpected: $bAlex", bAlex in 133.0..139.0)
+        assertTrue("Aswan bearing unexpected: $bAswan", bAswan in 107.0..118.0)
+    }
+
+    @Test
+    fun prayerAlarmKeys_defineFiveIndependentPrayers() {
+        assertEquals(listOf("fajr", "dhuhr", "asr", "maghrib", "isha"), PrayerAlarmKeys.ALL_KEYS)
+        assertEquals("الفجر", PrayerAlarmKeys.labelAr("fajr"))
+        assertEquals("العشاء", PrayerAlarmKeys.labelAr("isha"))
     }
 }
 

@@ -25,6 +25,7 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.AutoAwesome
+import androidx.compose.material.icons.rounded.AutoStories
 import androidx.compose.material.icons.rounded.Bookmark
 import androidx.compose.material.icons.rounded.BookmarkBorder
 import androidx.compose.material.icons.rounded.CompassCalibration
@@ -32,10 +33,12 @@ import androidx.compose.material.icons.rounded.GridView
 import androidx.compose.material.icons.rounded.Headphones
 import androidx.compose.material.icons.rounded.MenuBook
 import androidx.compose.material.icons.rounded.NotificationsActive
+import androidx.compose.material.icons.rounded.Radio
 import androidx.compose.material.icons.rounded.Refresh
 import androidx.compose.material.icons.rounded.Search
 import androidx.compose.material.icons.rounded.Share
 import androidx.compose.material.icons.rounded.VolunteerActivism
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
@@ -94,7 +97,9 @@ fun HomeScreen(
     onRefreshPrayerTimes: () -> Unit,
     onToggleFavorite: (key: String, type: String, title: String, body: String, source: String) -> Unit,
     onToggleReminder: (Boolean) -> Unit,
-    onOpenGlobalSearch: () -> Unit = {}
+    onOpenGlobalSearch: () -> Unit = {},
+    onOpenLiveRadio: () -> Unit = { onNavigate(AppSection.BROADCAST) },
+    onOpenSurahStories: () -> Unit = { onNavigate(AppSection.QURAN) }
 ) {
     val context = LocalContext.current
     var nowMillis by remember { mutableLongStateOf(System.currentTimeMillis()) }
@@ -291,17 +296,60 @@ fun HomeScreen(
             }
         }
 
-        // 3. Concise Shortcuts Row (max 5-6 top shortcuts)
+        // 3. Concise Shortcuts Row + Live Radio & Surah Stories Quick Pills
         item {
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.SpaceBetween
-            ) {
-                QuickShortcutItem("القرآن", Icons.Rounded.MenuBook) { onNavigate(AppSection.QURAN) }
-                QuickShortcutItem("اسأل الشيخ", Icons.Rounded.AutoAwesome) { onNavigate(AppSection.ASK_SHEIKH) }
-                QuickShortcutItem("الأذكار", Icons.Rounded.VolunteerActivism) { onNavigate(AppSection.ADHKAR) }
-                QuickShortcutItem("القبلة", Icons.Rounded.CompassCalibration) { onNavigate(AppSection.PRAYER_QIBLA) }
-                QuickShortcutItem("القراء", Icons.Rounded.Headphones) { onNavigate(AppSection.BROADCAST) }
+            Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween
+                ) {
+                    QuickShortcutItem("القرآن", Icons.Rounded.MenuBook) { onNavigate(AppSection.QURAN) }
+                    QuickShortcutItem("اسأل الشيخ", Icons.Rounded.AutoAwesome) { onNavigate(AppSection.ASK_SHEIKH) }
+                    QuickShortcutItem("الأذكار", Icons.Rounded.VolunteerActivism) { onNavigate(AppSection.ADHKAR) }
+                    QuickShortcutItem("القبلة", Icons.Rounded.CompassCalibration) { onNavigate(AppSection.PRAYER_QIBLA) }
+                    QuickShortcutItem("القراء", Icons.Rounded.Headphones) { onNavigate(AppSection.BROADCAST) }
+                }
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(10.dp)
+                ) {
+                    Surface(
+                        modifier = Modifier
+                            .weight(1f)
+                            .clip(RoundedCornerShape(14.dp))
+                            .border(0.8.dp, MaterialTheme.colorScheme.outlineVariant, RoundedCornerShape(14.dp))
+                            .clickable(onClick = onOpenLiveRadio)
+                            .testTag("home_live_radio_quick"),
+                        color = MaterialTheme.colorScheme.surface
+                    ) {
+                        Row(
+                            modifier = Modifier.padding(horizontal = 12.dp, vertical = 10.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(8.dp)
+                        ) {
+                            Icon(Icons.Rounded.Radio, contentDescription = null, tint = MaterialTheme.colorScheme.primary, modifier = Modifier.size(20.dp))
+                            Text("الإذاعة المباشرة", style = MaterialTheme.typography.labelLarge, fontWeight = FontWeight.Bold, maxLines = 1)
+                        }
+                    }
+                    Surface(
+                        modifier = Modifier
+                            .weight(1f)
+                            .clip(RoundedCornerShape(14.dp))
+                            .border(0.8.dp, MaterialTheme.colorScheme.outlineVariant, RoundedCornerShape(14.dp))
+                            .clickable(onClick = onOpenSurahStories)
+                            .testTag("home_surah_stories_quick"),
+                        color = MaterialTheme.colorScheme.surface
+                    ) {
+                        Row(
+                            modifier = Modifier.padding(horizontal = 12.dp, vertical = 10.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(8.dp)
+                        ) {
+                            Icon(Icons.Rounded.AutoStories, contentDescription = null, tint = MaterialTheme.colorScheme.primary, modifier = Modifier.size(20.dp))
+                            Text("قصص السور (١١٤)", style = MaterialTheme.typography.labelLarge, fontWeight = FontWeight.Bold, maxLines = 1)
+                        }
+                    }
+                }
             }
         }
 
@@ -497,7 +545,7 @@ fun HomeScreen(
             )
         }
 
-        // 9. Remaining 6 Daily Rotating Digest Elements (Compact & Calm)
+        // 9. Remaining 6 Daily Rotating Digest Elements (with subtle thin dividers)
         item {
             Surface(
                 modifier = Modifier
@@ -506,18 +554,24 @@ fun HomeScreen(
                 shape = RoundedCornerShape(20.dp),
                 color = MaterialTheme.colorScheme.surface
             ) {
-                Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     Text(
                         "زاد اليوم المتجدد (٦ فقرات إضافية موثقة)",
                         style = MaterialTheme.typography.titleMedium,
                         fontWeight = FontWeight.Bold,
                         color = MaterialTheme.colorScheme.primary
                     )
+                    HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.55f), thickness = 0.7.dp)
                     CompactDigestRow("دعاء اليوم", dailyDigest.duaAr, dailyDigest.duaRefAr) { onNavigate(AppSection.ADHKAR) }
+                    HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.35f), thickness = 0.6.dp)
                     CompactDigestRow("فائدة اليوم", dailyDigest.benefitAr, "تدبّر وعمل") { onNavigate(AppSection.ENCYCLOPEDIA) }
+                    HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.35f), thickness = 0.6.dp)
                     CompactDigestRow("قصة اليوم • ${dailyDigest.shortStoryTitleAr}", dailyDigest.shortStoryBodyAr, dailyDigest.shortStoryRefAr) { onNavigate(AppSection.STORIES) }
+                    HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.35f), thickness = 0.6.dp)
                     CompactDigestRow("اسم الله اليوم • ${dailyDigest.nameAr}", dailyDigest.nameMeaningAr, "أسماء الله الحسنى") { onNavigate(AppSection.KNOWLEDGE) }
+                    HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.35f), thickness = 0.6.dp)
                     CompactDigestRow("سؤال اليوم: ${dailyDigest.questionAr}", dailyDigest.answerAr, "سؤال وجواب") { onNavigate(AppSection.ENCYCLOPEDIA) }
+                    HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.35f), thickness = 0.6.dp)
                     CompactDigestRow("تصحيح مفهوم اليوم: ${dailyDigest.misconceptionTitleAr}", dailyDigest.misconceptionCorrectionAr, "تصحيح المفاهيم") { onNavigate(AppSection.MISCONCEPTIONS) }
                 }
             }

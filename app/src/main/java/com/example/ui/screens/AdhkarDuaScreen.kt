@@ -1,6 +1,7 @@
 package com.example.ui.screens
 
 import android.view.HapticFeedbackConstants
+import android.widget.Toast
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -27,7 +28,9 @@ import androidx.compose.material.icons.rounded.AutoAwesome
 import androidx.compose.material.icons.rounded.Bookmark
 import androidx.compose.material.icons.rounded.BookmarkBorder
 import androidx.compose.material.icons.rounded.Refresh
+import androidx.compose.material.icons.rounded.Search
 import androidx.compose.material.icons.rounded.Share
+import androidx.compose.material.icons.rounded.VolumeUp
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.CircularProgressIndicator
@@ -61,7 +64,7 @@ import androidx.compose.ui.unit.sp
 import com.example.data.local.FavoriteEntity
 import com.example.data.local.TasbihCounterEntity
 import com.example.domain.AiResponseState
-import com.example.domain.ExpandedAdhkarAndDailyData
+import com.example.domain.ExpandedDuaCatalog
 import com.example.domain.IslamicWorshipAndHadithData
 import com.example.ui.components.ErrorBanner
 import com.example.ui.components.SectionHeaderRow
@@ -78,6 +81,8 @@ fun AdhkarDuaScreen(
     onResetTasbih: (TasbihCounterEntity) -> Unit,
     onAddCustomTasbih: (String, Int) -> Unit,
     onFindDua: (String) -> Unit,
+    onFindMoreDuas: (need: String, previousText: String) -> Unit = { need, _ -> onFindDua(need) },
+    onSpeakText: (String) -> Boolean = { false },
     onBack: (() -> Unit)? = null
 ) {
     val context = LocalContext.current
@@ -86,6 +91,8 @@ fun AdhkarDuaScreen(
     var selectedCategory by remember { mutableStateOf("الكل") }
     var selectedTasbihId by remember { mutableStateOf("t1") }
     var selectedNeedCategory by remember { mutableStateOf("الكل") }
+    var maathurFilter by remember { mutableStateOf<Boolean?>(null) } // null = all, true = maathur, false = general
+    var duaSearchQuery by remember { mutableStateOf("") }
     var showAddTasbih by remember { mutableStateOf(false) }
     var needQuery by remember { mutableStateOf("") }
 
@@ -96,7 +103,7 @@ fun AdhkarDuaScreen(
     ) {
         SectionHeaderRow(
             titleAr = "الأذكار والدعاء",
-            subtitleAr = "الأذكار المأثورة والسبحة الإلكترونية والدعاء حسب حاجتك",
+            subtitleAr = "الأذكار المأثورة والسبحة الإلكترونية والدعاء حسب حاجتك (١٦ بابًا)",
             onBack = onBack
         )
 
@@ -161,6 +168,12 @@ fun AdhkarDuaScreen(
                                     }
                                     Spacer(Modifier.weight(1f))
                                     IconButton(onClick = {
+                                        val ok = onSpeakText(item.textAr)
+                                        if (!ok) Toast.makeText(context, "الصوت الاصطناعي العربي غير متاح على هذا الجهاز", Toast.LENGTH_SHORT).show()
+                                    }) {
+                                        Icon(Icons.Rounded.VolumeUp, contentDescription = "قراءة بصوت اصطناعي")
+                                    }
+                                    IconButton(onClick = {
                                         onToggleFavorite(favKey, "ذكر", item.titleAr, item.textAr, item.sourceAr)
                                     }) {
                                         Icon(if (isFav) Icons.Rounded.Bookmark else Icons.Rounded.BookmarkBorder, contentDescription = "حفظ", tint = MaterialTheme.colorScheme.primary)
@@ -177,7 +190,7 @@ fun AdhkarDuaScreen(
                                     text = item.textAr,
                                     fontFamily = AmiriFontFamily,
                                     fontSize = 20.sp,
-                                    lineHeight = 34.sp,
+                                    lineHeight = 36.sp,
                                     color = MaterialTheme.colorScheme.onSurface
                                 )
                                 if (item.virtueAr.isNotBlank()) {
@@ -276,9 +289,8 @@ fun AdhkarDuaScreen(
             }
 
             else -> {
-                val needDuas = remember(selectedNeedCategory) {
-                    if (selectedNeedCategory == "الكل") ExpandedAdhkarAndDailyData.categorizedDuas
-                    else ExpandedAdhkarAndDailyData.categorizedDuas.filter { it.needCategoryAr == selectedNeedCategory }
+                val needDuas = remember(selectedNeedCategory, maathurFilter, duaSearchQuery) {
+                    ExpandedDuaCatalog.filterBy(selectedNeedCategory, maathurFilter, duaSearchQuery)
                 }
                 LazyColumn(
                     modifier = Modifier.fillMaxSize(),
@@ -295,7 +307,7 @@ fun AdhkarDuaScreen(
                                 Icon(Icons.Rounded.AutoAwesome, contentDescription = null, tint = MaterialTheme.colorScheme.primary)
                                 Spacer(Modifier.width(10.dp))
                                 Text(
-                                    "تصفّح الأدعية الموثقة حسب ١٢ حاجة حياتية (تعمل دون إنترنت)، أو اكتب موقفك للمساعد الذكي مع فصل تام بين المأثور والدعاء العام.",
+                                    "تصفّح مكتبة الدعاء (${ExpandedDuaCatalog.allDuas.size} دعاء موثّق ومصنّف في ١٦ بابًا دون إنترنت)، أو اكتب مشكلتك بالفصحى أو المصرية ليقترح لك المساعد الذكي أدعية مأثورة وعامة مع فصل صريح بينهما.",
                                     style = MaterialTheme.typography.bodySmall,
                                     color = MaterialTheme.colorScheme.onPrimaryContainer
                                 )
@@ -307,16 +319,21 @@ fun AdhkarDuaScreen(
                             value = needQuery,
                             onValueChange = { needQuery = it },
                             label = { Text("ما الذي تحتاجه أو يشغلك؟ (خدمة ذكية متصلة)") },
-                            placeholder = { Text("مثال: قلقان قبل الامتحان ومحتاج أدعية للثبات والتيسير") },
+                            placeholder = { Text("مثال: زعلان ومخنوق، أو قلقان قبل الامتحان") },
                             minLines = 2,
                             shape = RoundedCornerShape(16.dp),
-                            modifier = Modifier.fillMaxWidth().testTag("dua_need_input")
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .testTag("dua_need_input")
                         )
                         Spacer(Modifier.height(8.dp))
                         Button(
                             onClick = { onFindDua(needQuery) },
                             enabled = needQuery.trim().isNotEmpty() && duaAiState !is AiResponseState.Loading,
-                            modifier = Modifier.fillMaxWidth().height(50.dp).testTag("dua_need_submit"),
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .height(50.dp)
+                                .testTag("dua_need_submit"),
                             shape = RoundedCornerShape(14.dp)
                         ) {
                             Text("اقترح لي الأدعية المناسبة")
@@ -328,33 +345,53 @@ fun AdhkarDuaScreen(
                             Row(modifier = Modifier.padding(12.dp), verticalAlignment = Alignment.CenterVertically) {
                                 CircularProgressIndicator(modifier = Modifier.size(22.dp), strokeWidth = 2.dp)
                                 Spacer(Modifier.width(10.dp))
-                                Text("جارٍ اختيار الأدعية المناسبة وتوثيق مصادرها...")
+                                Text("جارٍ البحث في المكتبة المحلية واختيار الأدعية المناسبة...")
                             }
                         }
                         is AiResponseState.Streaming -> item {
                             Surface(
                                 shape = RoundedCornerShape(16.dp),
                                 color = MaterialTheme.colorScheme.surface,
-                                modifier = Modifier.fillMaxWidth().border(1.dp, MaterialTheme.colorScheme.primary.copy(alpha = 0.3f), RoundedCornerShape(16.dp))
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .border(1.dp, MaterialTheme.colorScheme.primary.copy(alpha = 0.3f), RoundedCornerShape(16.dp))
                             ) {
-                                Text(duaAiState.text, style = MaterialTheme.typography.bodyMedium, modifier = Modifier.padding(14.dp))
+                                Text(duaAiState.text, style = MaterialTheme.typography.bodyMedium, lineHeight = 26.sp, modifier = Modifier.padding(14.dp))
                             }
                         }
                         is AiResponseState.Success -> item {
                             Surface(
                                 shape = RoundedCornerShape(16.dp),
                                 color = MaterialTheme.colorScheme.surface,
-                                modifier = Modifier.fillMaxWidth().border(1.dp, MaterialTheme.colorScheme.outlineVariant, RoundedCornerShape(16.dp))
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .border(1.dp, MaterialTheme.colorScheme.primary.copy(alpha = 0.4f), RoundedCornerShape(16.dp))
                             ) {
-                                Column(modifier = Modifier.padding(16.dp)) {
-                                    Text(duaAiState.text, style = MaterialTheme.typography.bodyMedium)
-                                    Spacer(Modifier.height(8.dp))
-                                    OutlinedButton(onClick = {
-                                        sharePlainText(context, "أدعية مناسبة", duaAiState.text)
-                                    }) {
-                                        Icon(Icons.Rounded.Share, contentDescription = null)
-                                        Spacer(Modifier.width(6.dp))
-                                        Text("مشاركة الأدعية")
+                                Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                                    Text(duaAiState.text, style = MaterialTheme.typography.bodyMedium, lineHeight = 26.sp)
+                                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                        OutlinedButton(onClick = {
+                                            val ok = onSpeakText(duaAiState.text)
+                                            if (!ok) Toast.makeText(context, "الصوت الاصطناعي العربي غير متاح", Toast.LENGTH_SHORT).show()
+                                        }) {
+                                            Icon(Icons.Rounded.VolumeUp, contentDescription = null)
+                                            Spacer(Modifier.width(4.dp))
+                                            Text("استماع (اصطناعي)")
+                                        }
+                                        OutlinedButton(onClick = {
+                                            sharePlainText(context, "أدعية مناسبة", duaAiState.text)
+                                        }) {
+                                            Icon(Icons.Rounded.Share, contentDescription = null)
+                                            Spacer(Modifier.width(4.dp))
+                                            Text("مشاركة")
+                                        }
+                                    }
+                                    Button(
+                                        onClick = { onFindMoreDuas(needQuery, duaAiState.text) },
+                                        modifier = Modifier.fillMaxWidth(),
+                                        shape = RoundedCornerShape(12.dp)
+                                    ) {
+                                        Text("عرض المزيد من الأدعية")
                                     }
                                 }
                             }
@@ -368,25 +405,42 @@ fun AdhkarDuaScreen(
                     item {
                         Spacer(Modifier.height(4.dp))
                         Text(
-                            "مكتبة الدعاء حسب الحاجة (١٢ مجالًا متاحًا دون إنترنت)",
+                            "مكتبة الدعاء حسب الحاجة (١٦ مجالًا • ${ExpandedDuaCatalog.allDuas.size} دعاء دون إنترنت)",
                             style = MaterialTheme.typography.titleSmall,
                             fontWeight = FontWeight.Bold,
                             color = MaterialTheme.colorScheme.primary
                         )
+                        Spacer(Modifier.height(8.dp))
+                        OutlinedTextField(
+                            value = duaSearchQuery,
+                            onValueChange = { duaSearchQuery = it },
+                            placeholder = { Text("ابحث داخل الأدعية والمصادر...") },
+                            leadingIcon = { Icon(Icons.Rounded.Search, contentDescription = null) },
+                            singleLine = true,
+                            shape = RoundedCornerShape(14.dp),
+                            modifier = Modifier.fillMaxWidth()
+                        )
+                        Spacer(Modifier.height(8.dp))
+                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            FilterChip(selected = maathurFilter == null, onClick = { maathurFilter = null }, label = { Text("الكل") })
+                            FilterChip(selected = maathurFilter == true, onClick = { maathurFilter = true }, label = { Text("مأثور موثق") })
+                            FilterChip(selected = maathurFilter == false, onClick = { maathurFilter = false }, label = { Text("دعاء عام") })
+                        }
                         Spacer(Modifier.height(6.dp))
                         LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                            items(ExpandedAdhkarAndDailyData.duaNeedCategories) { cat ->
+                            items(ExpandedDuaCatalog.categories) { cat ->
+                                val cnt = ExpandedDuaCatalog.countInCategory(cat)
                                 FilterChip(
                                     selected = selectedNeedCategory == cat,
                                     onClick = { selectedNeedCategory = cat },
-                                    label = { Text(cat) }
+                                    label = { Text("$cat ($cnt)") }
                                 )
                             }
                         }
                     }
 
                     items(needDuas, key = { it.id }) { dua ->
-                        val favKey = "dua_need:${dua.id}"
+                        val favKey = "dua_cat:${dua.id}"
                         val isFav = favorites.any { it.key == favKey }
                         Surface(
                             modifier = Modifier
@@ -412,6 +466,12 @@ fun AdhkarDuaScreen(
                                     }
                                     Spacer(Modifier.weight(1f))
                                     IconButton(onClick = {
+                                        val ok = onSpeakText(dua.textAr)
+                                        if (!ok) Toast.makeText(context, "الصوت الاصطناعي العربي غير متاح", Toast.LENGTH_SHORT).show()
+                                    }) {
+                                        Icon(Icons.Rounded.VolumeUp, contentDescription = "قراءة بصوت اصطناعي")
+                                    }
+                                    IconButton(onClick = {
                                         onToggleFavorite(favKey, "دعاء", dua.titleAr, dua.textAr, dua.sourceAr)
                                     }) {
                                         Icon(
@@ -430,8 +490,8 @@ fun AdhkarDuaScreen(
                                 Text(
                                     text = dua.textAr,
                                     fontFamily = AmiriFontFamily,
-                                    fontSize = 19.sp,
-                                    lineHeight = 32.sp
+                                    fontSize = 20.sp,
+                                    lineHeight = 35.sp
                                 )
                                 if (dua.explanationAr.isNotBlank()) {
                                     Text(dua.explanationAr, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.primary)

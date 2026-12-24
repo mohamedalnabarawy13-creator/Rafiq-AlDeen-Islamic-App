@@ -164,12 +164,43 @@ object QuranMetadata {
     fun surahByNumber(number: Int): SurahInfo =
         surahs.firstOrNull { it.number == number } ?: surahs.first()
 
+    fun juzNameByNumber(juz: Int): String =
+        juzList.firstOrNull { it.number == juz.coerceIn(1, TOTAL_JUZ) }?.titleAr
+            ?: "الجزء ${toArabicDigits(juz.coerceIn(1, TOTAL_JUZ))}"
+
+    fun juzByPage(page: Int): Int {
+        val clamped = page.coerceIn(1, TOTAL_PAGES)
+        return juzList.lastOrNull { it.startPage <= clamped }?.number ?: 1
+    }
+
+    fun surahByPage(page: Int): SurahInfo {
+        val clamped = page.coerceIn(1, TOTAL_PAGES)
+        return surahs.lastOrNull { it.startPage <= clamped } ?: surahs.first()
+    }
+
     fun hizbStartPage(hizb: Int): Int {
         val clamped = hizb.coerceIn(1, 60)
         val juzIdx = (clamped - 1) / 2
         val juzStart = juzList[juzIdx].startPage
         val nextStart = if (juzIdx < 29) juzList[juzIdx + 1].startPage else 604
         return if (clamped % 2 == 1) juzStart else (juzStart + nextStart) / 2
+    }
+
+    /**
+     * Formats Madinah Mushaf hizbQuarter (1..240) into Arabic pill text matching the Ayah app:
+     * e.g. 214 -> "١/٤ الحزب ٥٤", 213 -> "الحزب ٥٤", 215 -> "١/٢ الحزب ٥٤", 216 -> "٣/٤ الحزب ٥٤".
+     */
+    fun formatHizbQuarterLabel(hizbQuarter: Int): String {
+        val clamped = hizbQuarter.coerceIn(1, 240)
+        val hizb = ((clamped - 1) / 4) + 1
+        val quarter = ((clamped - 1) % 4)
+        val hizbAr = toArabicDigits(hizb)
+        return when (quarter) {
+            0 -> "الحزب $hizbAr"
+            1 -> "١/٤ الحزب $hizbAr"
+            2 -> "١/٢ الحزب $hizbAr"
+            else -> "٣/٤ الحزب $hizbAr"
+        }
     }
 
     /** Formats ayah numbers in authentic Arabic-Indic numerals for the Mushaf. */
@@ -193,3 +224,4 @@ object QuranMetadata {
         }
     }
 }
+

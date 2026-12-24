@@ -53,6 +53,7 @@ import androidx.compose.ui.unit.sp
 import com.example.data.local.DailyWorshipEntity
 import com.example.data.local.FavoriteEntity
 import com.example.domain.EgyptCitiesData
+import com.example.domain.ExpandedHadithCatalog
 import com.example.domain.HadithScienceRecord
 import com.example.domain.HadithSciencesData
 import com.example.domain.IslamicWorshipAndHadithData
@@ -587,7 +588,8 @@ fun HadithScreen(
     onToggleFavorite: (key: String, type: String, title: String, body: String, source: String) -> Unit,
     onBack: (() -> Unit)? = null
 ) {
-    var tabIdx by remember { mutableIntStateOf(0) } // 0 = Hadith Sciences (v3), 1 = Core Hadiths
+    var tabIdx by remember { mutableIntStateOf(0) } // 0 = 16-Category Catalog, 1 = Hadith Sciences, 2 = Core Hadiths
+    var selectedCatalogCat by remember { mutableStateOf("الكل") }
     var selectedSourceBook by remember { mutableStateOf("الكل") }
     var selectedGrade by remember { mutableStateOf("الكل") }
     var topic by remember { mutableStateOf("الكل") }
@@ -603,12 +605,12 @@ fun HadithScreen(
     ) {
         SectionHeaderRow(
             titleAr = "الحديث وعلومه",
-            subtitleAr = "الكتب الستة وموطأ مالك ومسند أحمد • تخريج ودرجات وأقوال العلماء",
+            subtitleAr = "١٦ بابًا موثقًا (${ExpandedHadithCatalog.allHadiths.size} حديث) • الكتب الستة والموطأ والمسند",
             onBack = onBack
         )
 
         TabRow(selectedTabIndex = tabIdx) {
-            listOf("علوم الحديث الموسّعة", "المختارات الأساسية").forEachIndexed { idx, label ->
+            listOf("الأبواب (${ExpandedHadithCatalog.allHadiths.size})", "علوم الحديث", "المختارات").forEachIndexed { idx, label ->
                 Tab(
                     selected = tabIdx == idx,
                     onClick = { tabIdx = idx },
@@ -629,6 +631,91 @@ fun HadithScreen(
         )
 
         if (tabIdx == 0) {
+            val filteredCat = remember(selectedCatalogCat, search) {
+                ExpandedHadithCatalog.filterBy(selectedCatalogCat, search)
+            }
+            LazyRow(
+                contentPadding = PaddingValues(horizontal = 16.dp, vertical = 10.dp),
+                horizontalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                items(ExpandedHadithCatalog.categories) { cat ->
+                    val cnt = ExpandedHadithCatalog.countInCategory(cat)
+                    FilterChip(
+                        selected = selectedCatalogCat == cat,
+                        onClick = { selectedCatalogCat = cat },
+                        label = { Text("$cat ($cnt)") }
+                    )
+                }
+            }
+            LazyColumn(
+                contentPadding = PaddingValues(horizontal = 16.dp, vertical = 4.dp),
+                verticalArrangement = Arrangement.spacedBy(12.dp)
+            ) {
+                item {
+                    val countNow = ExpandedHadithCatalog.countInCategory(selectedCatalogCat)
+                    Text(
+                        text = "المعروض فعليًا: $countNow حديث صحيح/حسن موثق في هذا الباب (لا تُضاف أحاديث مكررة أو مختلقة لرفع العدد).",
+                        style = MaterialTheme.typography.labelSmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                }
+                items(filteredCat, key = { it.id }) { h ->
+                    val favKey = "ehadith:${h.id}"
+                    val isFav = favorites.any { it.key == favKey }
+                    Surface(
+                        shape = RoundedCornerShape(18.dp),
+                        color = MaterialTheme.colorScheme.surface,
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .border(1.dp, MaterialTheme.colorScheme.outlineVariant, RoundedCornerShape(18.dp))
+                    ) {
+                        Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                            Row(verticalAlignment = Alignment.CenterVertically) {
+                                SectionBadge(text = "${h.categoryAr} • ${h.gradeAr}")
+                                Spacer(Modifier.weight(1f))
+                                IconButton(onClick = {
+                                    onToggleFavorite(favKey, "حديث", h.topicAr, h.textAr, "${h.sourceBookAr} ${h.referenceNumberAr}")
+                                }) {
+                                    Icon(
+                                        if (isFav) Icons.Rounded.Bookmark else Icons.Rounded.BookmarkBorder,
+                                        contentDescription = "حفظ الحديث",
+                                        tint = MaterialTheme.colorScheme.primary
+                                    )
+                                }
+                                IconButton(onClick = {
+                                    shareRequest = ShareCardRequest(
+                                        badgeAr = "${h.categoryAr} • ${h.gradeAr}",
+                                        mainTextAr = "«${h.textAr}»",
+                                        sourceAr = "${h.narratorAr} • ${h.referenceNumberAr}"
+                                    )
+                                }) {
+                                    Icon(Icons.Rounded.Share, contentDescription = "مشاركة الحديث")
+                                }
+                            }
+                            Text(h.topicAr, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
+                            Text(
+                                text = "«${h.textAr}»",
+                                fontFamily = AmiriFontFamily,
+                                fontSize = 20.sp,
+                                lineHeight = 35.sp,
+                                color = MaterialTheme.colorScheme.onSurface
+                            )
+                            Text(
+                                "الراوي: ${h.narratorAr} | ${h.sourceBookAr} (${h.referenceNumberAr})",
+                                style = MaterialTheme.typography.labelSmall,
+                                color = MaterialTheme.colorScheme.primary
+                            )
+                            Text("الشرح: ${h.explanationAr}", style = MaterialTheme.typography.bodyMedium)
+                            if (h.benefitsAr.isNotEmpty()) {
+                                Text("الفوائد العملية:", style = MaterialTheme.typography.titleSmall, color = MaterialTheme.colorScheme.primary)
+                                h.benefitsAr.forEach { b -> Text("• $b", style = MaterialTheme.typography.bodySmall) }
+                            }
+                        }
+                    }
+                }
+                item { Spacer(Modifier.height(14.dp)) }
+            }
+        } else if (tabIdx == 1) {
             val filteredSci = remember(selectedSourceBook, selectedGrade, search) {
                 val q = search.trim()
                 HadithSciencesData.records.filter { r ->

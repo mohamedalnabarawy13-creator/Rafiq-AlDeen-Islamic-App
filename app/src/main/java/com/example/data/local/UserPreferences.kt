@@ -36,6 +36,32 @@ enum class PrayerAlertMode(val labelAr: String) {
     SILENT("صامت")
 }
 
+/**
+ * Independent per-prayer alert mode for full-screen Adhan alarm scheduling.
+ */
+enum class PrayerSlotAlert(val labelAr: String) {
+    FULL_ADHAN("أذان كامل"),
+    SHORT_ALERT("تنبيه قصير"),
+    SILENT("بدون صوت")
+}
+
+data class PrayerAlarmPref(
+    val enabled: Boolean = false,
+    val mode: PrayerSlotAlert = PrayerSlotAlert.FULL_ADHAN
+)
+
+object PrayerAlarmKeys {
+    val ALL_KEYS = listOf("fajr", "dhuhr", "asr", "maghrib", "isha")
+    fun labelAr(key: String): String = when (key) {
+        "fajr" -> "الفجر"
+        "dhuhr" -> "الظهر"
+        "asr" -> "العصر"
+        "maghrib" -> "المغرب"
+        "isha" -> "العشاء"
+        else -> key
+    }
+}
+
 data class ReminderSetting(
     val enabled: Boolean = false,
     val hour: Int = 8,
@@ -44,10 +70,12 @@ data class ReminderSetting(
 
 data class UserPrefsState(
     val onboardingDone: Boolean = false,
+    val welcomeOverviewDone: Boolean = false,
+    val tourCompleted: Boolean = false,
     val userName: String = "",
     val cityId: String = "cairo_cairo",
     val themeMode: AppThemeMode = AppThemeMode.EMERALD_DARK,
-    val quranPaperTheme: QuranPaperTheme = QuranPaperTheme.CREAM,
+    val quranPaperTheme: QuranPaperTheme = QuranPaperTheme.NIGHT,
     val quranFontSizeSp: Float = 24f,
     val dailyReminderEnabled: Boolean = false,
     val dailyReminderHour: Int = 8,
@@ -61,6 +89,7 @@ data class UserPrefsState(
     val wifiOnlyDownloads: Boolean = true,
     val audioVolume: Float = 1.0f,
     val prayerAlertMode: PrayerAlertMode = PrayerAlertMode.NOTIFICATION,
+    val prayerAlarms: Map<String, PrayerAlarmPref> = PrayerAlarmKeys.ALL_KEYS.associateWith { PrayerAlarmPref() },
     val reminderSettings: Map<String, ReminderSetting> = ReminderType.entries.associate {
         it.id to ReminderSetting(false, it.defaultHour, it.defaultMinute)
     }
@@ -69,6 +98,8 @@ data class UserPrefsState(
 class UserPreferencesRepository(private val context: Context) {
     private object Keys {
         val ONBOARDING_DONE = booleanPreferencesKey("onboarding_done")
+        val WELCOME_OVERVIEW_DONE = booleanPreferencesKey("welcome_overview_done")
+        val TOUR_COMPLETED = booleanPreferencesKey("tour_completed")
         val USER_NAME = stringPreferencesKey("user_name")
         val CITY_ID = stringPreferencesKey("city_id")
         val THEME_MODE = stringPreferencesKey("theme_mode")
@@ -91,6 +122,8 @@ class UserPreferencesRepository(private val context: Context) {
     private fun reminderEnabledKey(id: String) = booleanPreferencesKey("rem_en_$id")
     private fun reminderHourKey(id: String) = intPreferencesKey("rem_hr_$id")
     private fun reminderMinKey(id: String) = intPreferencesKey("rem_mn_$id")
+    private fun prayerAlarmEnabledKey(key: String) = booleanPreferencesKey("pray_en_$key")
+    private fun prayerAlarmModeKey(key: String) = stringPreferencesKey("pray_mode_$key")
 
     val prefsFlow: Flow<UserPrefsState> = context.dataStore.data.map { p ->
         val remMap = ReminderType.entries.associate { rt ->
@@ -100,8 +133,18 @@ class UserPreferencesRepository(private val context: Context) {
                 minute = p[reminderMinKey(rt.id)] ?: rt.defaultMinute
             )
         }
+        val alarmMap = PrayerAlarmKeys.ALL_KEYS.associateWith { k ->
+            val modeStr = p[prayerAlarmModeKey(k)]
+            PrayerAlarmPref(
+                enabled = p[prayerAlarmEnabledKey(k)] ?: false,
+                mode = modeStr?.let { runCatching { PrayerSlotAlert.valueOf(it) }.getOrNull() }
+                    ?: PrayerSlotAlert.FULL_ADHAN
+            )
+        }
         UserPrefsState(
             onboardingDone = p[Keys.ONBOARDING_DONE] ?: false,
+            welcomeOverviewDone = p[Keys.WELCOME_OVERVIEW_DONE] ?: false,
+            tourCompleted = p[Keys.TOUR_COMPLETED] ?: false,
             userName = p[Keys.USER_NAME].orEmpty(),
             cityId = p[Keys.CITY_ID] ?: "cairo_cairo",
             themeMode = p[Keys.THEME_MODE]?.let { name ->
@@ -109,7 +152,7 @@ class UserPreferencesRepository(private val context: Context) {
             } ?: AppThemeMode.EMERALD_DARK,
             quranPaperTheme = p[Keys.QURAN_PAPER]?.let { name ->
                 runCatching { QuranPaperTheme.valueOf(name) }.getOrNull()
-            } ?: QuranPaperTheme.CREAM,
+            } ?: QuranPaperTheme.NIGHT,
             quranFontSizeSp = (p[Keys.QURAN_FONT_SP] ?: 24f).coerceIn(18f, 38f),
             dailyReminderEnabled = p[Keys.REMINDER_ENABLED] ?: false,
             dailyReminderHour = p[Keys.REMINDER_HOUR] ?: 8,
@@ -125,6 +168,7 @@ class UserPreferencesRepository(private val context: Context) {
             prayerAlertMode = p[Keys.PRAYER_ALERT_MODE]?.let {
                 runCatching { PrayerAlertMode.valueOf(it) }.getOrNull()
             } ?: PrayerAlertMode.NOTIFICATION,
+            prayerAlarms = alarmMap,
             reminderSettings = remMap
         )
     }
@@ -134,7 +178,16 @@ class UserPreferencesRepository(private val context: Context) {
             p[Keys.USER_NAME] = userName.trim()
             p[Keys.CITY_ID] = cityId
             p[Keys.ONBOARDING_DONE] = true
+            p[Keys.WELCOME_OVERVIEW_DONE] = false
         }
+    }
+
+    suspend fun completeWelcomeOverview() {
+        context.dataStore.edit { it[Keys.WELCOME_OVERVIEW_DONE] = true }
+    }
+
+    suspend fun setTourCompleted(done: Boolean) {
+        context.dataStore.edit { it[Keys.TOUR_COMPLETED] = done }
     }
 
     suspend fun updateUserName(userName: String) {
@@ -181,6 +234,13 @@ class UserPreferencesRepository(private val context: Context) {
         }
     }
 
+    suspend fun updatePrayerAlarm(prayerKey: String, enabled: Boolean, mode: PrayerSlotAlert) {
+        context.dataStore.edit {
+            it[prayerAlarmEnabledKey(prayerKey)] = enabled
+            it[prayerAlarmModeKey(prayerKey)] = mode.name
+        }
+    }
+
     suspend fun saveLastQuranPosition(surahNumber: Int, page: Int) {
         context.dataStore.edit {
             it[Keys.LAST_QURAN_SURAH] = surahNumber.coerceIn(1, 114)
@@ -215,10 +275,12 @@ class UserPreferencesRepository(private val context: Context) {
     suspend fun resetAllPreferencesKeepOnboarding() {
         context.dataStore.edit { p ->
             val onboard = p[Keys.ONBOARDING_DONE] ?: true
+            val welcome = p[Keys.WELCOME_OVERVIEW_DONE] ?: true
             val name = p[Keys.USER_NAME].orEmpty()
             val city = p[Keys.CITY_ID] ?: "cairo_cairo"
             p.clear()
             p[Keys.ONBOARDING_DONE] = onboard
+            p[Keys.WELCOME_OVERVIEW_DONE] = welcome
             p[Keys.USER_NAME] = name
             p[Keys.CITY_ID] = city
         }

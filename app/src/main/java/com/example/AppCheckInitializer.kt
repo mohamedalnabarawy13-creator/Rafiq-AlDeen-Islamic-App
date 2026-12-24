@@ -17,13 +17,85 @@ private const val DEBUG_SECRET_KEY = "com.google.firebase.appcheck.debug.DEBUG_S
 private const val RECAPTCHA_SITE_KEY_RES = "recaptcha_site_key"
 
 /**
+ * Tracks real Firebase initialization health so AI screens can surface honest,
+ * actionable Arabic diagnostics instead of opaque crashes if google-services.json
+ * was omitted during an external CI/GitHub build.
+ */
+object FirebaseInitStatus {
+    @Volatile
+    var isInitialized: Boolean = false
+        private set
+
+    @Volatile
+    var hasGoogleServicesResources: Boolean = false
+        private set
+
+    @Volatile
+    var diagnosticMessageAr: String? = null
+        private set
+
+    fun checkResourcesPresent(context: Context): Boolean {
+        val pkg = context.packageName
+        val appIdRes = context.resources.getIdentifier("google_app_id", "string", pkg)
+        val apiKeyRes = context.resources.getIdentifier("google_api_key", "string", pkg)
+        val projectIdRes = context.resources.getIdentifier("project_id", "string", pkg)
+        val valid = appIdRes != 0 &&
+            apiKeyRes != 0 &&
+            projectIdRes != 0 &&
+            runCatching { context.getString(appIdRes) }.getOrNull().orEmpty().isNotBlank() &&
+            runCatching { context.getString(apiKeyRes) }.getOrNull().orEmpty().isNotBlank() &&
+            runCatching { context.getString(projectIdRes) }.getOrNull().orEmpty().isNotBlank()
+        hasGoogleServicesResources = valid
+        return valid
+    }
+
+    fun ensureInitialized(context: Context): Boolean {
+        val appCtx = context.applicationContext
+        if (FirebaseApp.getApps(appCtx).isNotEmpty()) {
+            isInitialized = true
+            hasGoogleServicesResources = true
+            diagnosticMessageAr = null
+            return true
+        }
+        val resPresent = checkResourcesPresent(appCtx)
+        if (!resPresent) {
+            isInitialized = false
+            diagnosticMessageAr =
+                "تعذّر تهيئة خدمة الذكاء الاصطناعي لأن هذه النسخة بُنيت دون ملف إعدادات Firebase (app/google-services.json). عند البناء من GitHub Actions تأكد من وجود الملف أو إضافة السرّ GOOGLE_SERVICES_JSON_BASE64، ثم أعد بناء APK وتثبيته. وتظل جميع أقسام الموسوعة والحديث والأذكار متاحة دون إنترنت."
+            Log.e(TAG, "Missing google-services resources (google_app_id / google_api_key / project_id) in APK.")
+            return false
+        }
+        val app = runCatching { FirebaseApp.initializeApp(appCtx) }.getOrElse { e ->
+            Log.e(TAG, "FirebaseApp.initializeApp threw exception", e)
+            isInitialized = false
+            diagnosticMessageAr = "فشلت تهيئة Firebase على الجهاز: ${e.localizedMessage ?: "خطأ غير معروف"}"
+            return false
+        }
+        return if (app != null || FirebaseApp.getApps(appCtx).isNotEmpty()) {
+            isInitialized = true
+            diagnosticMessageAr = null
+            Log.d(TAG, "FirebaseApp initialized successfully.")
+            true
+        } else {
+            isInitialized = false
+            diagnosticMessageAr =
+                "تعذّر تهيئة FirebaseApp رغم توفر الموارد. تأكد من تطابق package_name (com.aistudio.rafeeqaldeen.kzmwqr) داخل app/google-services.json."
+            Log.e(TAG, "FirebaseApp.initializeApp returned null despite resources being present.")
+            false
+        }
+    }
+}
+
+/**
  * Configures Firebase App Check before any Compose UI or Firebase calls.
  * Must be invoked inside MainActivity.onCreate() with the launch intent.
  */
 fun configureAppCheck(context: Context, intent: Intent?) {
     try {
-        if (FirebaseApp.getApps(context).isEmpty()) {
-            FirebaseApp.initializeApp(context)
+        val ready = FirebaseInitStatus.ensureInitialized(context)
+        if (!ready) {
+            Log.e(TAG, "Skipping App Check install because FirebaseApp is not initialized.")
+            return
         }
 
         if (BuildConfig.DEBUG) {
@@ -40,7 +112,10 @@ fun configureAppCheck(context: Context, intent: Intent?) {
                     .commit()
                 Log.d(TAG, "App Check debug secret configured.")
             } else {
-                Log.w(TAG, "No debug token found in launch Intent extra.")
+                Log.w(
+                    TAG,
+                    "No debug token in launch Intent extra. For sideloaded debug APKs, copy the token logged by Firebase App Check in Logcat (DebugAppCheckProvider) and register it in Firebase Console -> App Check -> Manage debug tokens."
+                )
             }
 
             FirebaseAppCheck.getInstance().installAppCheckProviderFactory(

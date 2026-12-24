@@ -17,6 +17,9 @@ interface QuranCacheDao {
     @Query("SELECT * FROM cached_ayahs WHERE page = :page ORDER BY globalNumber ASC")
     fun observePage(page: Int): Flow<List<CachedAyahEntity>>
 
+    @Query("SELECT * FROM cached_ayahs WHERE page = :page ORDER BY globalNumber ASC")
+    suspend fun getPage(page: Int): List<CachedAyahEntity>
+
     @Query("SELECT * FROM cached_ayahs WHERE textUthmani LIKE '%' || :query || '%' LIMIT 60")
     suspend fun searchCached(query: String): List<CachedAyahEntity>
 

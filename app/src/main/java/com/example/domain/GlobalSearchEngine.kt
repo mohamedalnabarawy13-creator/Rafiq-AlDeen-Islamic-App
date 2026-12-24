@@ -101,7 +101,37 @@ object GlobalSearchEngine {
             )
         }
 
-        // 3. Hadith Sciences (Extended) + Core Hadith
+        // 2b. Surah Stories (114 Surahs)
+        SurahStoriesData.allStories.filter {
+            it.surahNameAr.contains(q) || it.titleAr.contains(q) || it.contextAndStoryAr.contains(q) || it.mainThemesAr.contains(q)
+        }.take(12).forEach { st ->
+            add(
+                UnifiedSearchResult(
+                    "sstory_${st.surahNumber}", "قصص سور القرآن (١١٤)",
+                    "سورة ${st.surahNameAr} — ${st.titleAr}",
+                    st.contextAndStoryAr,
+                    AppSection.QURAN,
+                    sourceAr = st.sourceAr,
+                    surahNumber = st.surahNumber
+                )
+            )
+        }
+
+        // 3. Expanded 16-Category Hadith Catalog + Hadith Sciences + Core Hadith
+        ExpandedHadithCatalog.allHadiths.filter {
+            it.textAr.contains(q) || it.categoryAr.contains(q) || it.topicAr.contains(q) ||
+                it.explanationAr.contains(q) || it.narratorAr.contains(q) || it.sourceBookAr.contains(q)
+        }.take(15).forEach { h ->
+            add(
+                UnifiedSearchResult(
+                    "eh_${h.id}", "الأحاديث النبوية (١٦ بابًا)",
+                    "${h.categoryAr} • ${h.topicAr} (${h.gradeAr})",
+                    h.textAr,
+                    AppSection.HADITH,
+                    sourceAr = "${h.sourceBookAr} (${h.referenceNumberAr})"
+                )
+            )
+        }
         HadithSciencesData.records.filter {
             it.textAr.contains(q) || it.topicAr.contains(q) || it.narratorAr.contains(q) ||
                 it.sourceBookAr.contains(q) || it.gradeCategoryAr.contains(q) || it.explanationAr.contains(q)
@@ -127,7 +157,21 @@ object GlobalSearchEngine {
             )
         }
 
-        // 4. Expanded 12-Category Duas & Adhkar
+        // 4. Expanded 16-Category Duas & Adhkar
+        ExpandedDuaCatalog.allDuas.filter {
+            it.titleAr.contains(q) || it.textAr.contains(q) || it.needCategoryAr.contains(q) || it.explanationAr.contains(q)
+        }.take(15).forEach { d ->
+            val tag = if (d.isMaathur) "مأثور موثق" else "دعاء عام"
+            add(
+                UnifiedSearchResult(
+                    "ed_${d.id}", "الأذكار والدعاء (١٦ بابًا)",
+                    "${d.titleAr} (${d.needCategoryAr} • $tag)",
+                    d.textAr,
+                    AppSection.ADHKAR,
+                    sourceAr = d.sourceAr
+                )
+            )
+        }
         ExpandedAdhkarAndDailyData.categorizedDuas.filter {
             it.titleAr.contains(q) || it.textAr.contains(q) || it.needCategoryAr.contains(q) || it.explanationAr.contains(q)
         }.forEach { d ->
