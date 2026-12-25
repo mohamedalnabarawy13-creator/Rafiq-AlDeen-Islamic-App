@@ -28,10 +28,14 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.layout.boundsInRoot
+import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.platform.testTag
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
@@ -60,6 +64,7 @@ import com.example.ui.screens.OnboardingScreen
 import com.example.ui.screens.PrayerQiblaScreen
 import com.example.ui.screens.QuizScreen
 import com.example.ui.screens.QuranScreen
+import com.example.ui.screens.SectionTemporarilyClosedScreen
 import com.example.ui.screens.SectionsHubScreen
 import com.example.ui.screens.SettingsScreen
 import com.example.ui.screens.StoriesFullScreen
@@ -73,6 +78,7 @@ private const val ROUTE_GLOBAL_SEARCH = "global_search"
 private const val ROUTE_QUIZ = "quiz"
 private const val ROUTE_SURAH_STORIES = "surah_stories"
 private const val ROUTE_LIVE_RADIO = "live_radio"
+private const val ROUTE_MAQAMAT = "maqamat"
 
 private data class BottomNavTab(
     val route: String,
@@ -184,6 +190,7 @@ private fun RafeeqMainShell(viewModel: RafeeqViewModel) {
     val activeTourStep by viewModel.activeTourStep.collectAsStateWithLifecycle()
 
     var pendingStorySurah by remember { mutableIntStateOf(0) } // 0 = show list, 1..114 = show detail
+    val tourTargets = remember { mutableStateMapOf<String, Rect>() }
 
     fun navigateToRoute(route: String) {
         navController.navigate(route) {
@@ -213,7 +220,11 @@ private fun RafeeqMainShell(viewModel: RafeeqViewModel) {
             contentWindowInsets = WindowInsets.safeDrawing,
             bottomBar = {
                 Column {
-                    if (currentRoute != AppSection.BROADCAST.route && currentRoute != ROUTE_LIVE_RADIO && audioState.titleAr.isNotBlank()) {
+                    if (currentRoute != AppSection.BROADCAST.route &&
+                        currentRoute != ROUTE_LIVE_RADIO &&
+                        currentRoute != ROUTE_MAQAMAT &&
+                        audioState.titleAr.isNotBlank()
+                    ) {
                         MiniAudioPlayerBar(
                             state = audioState,
                             onTogglePlay = { viewModel.audioManager.togglePlayPause() },
@@ -233,7 +244,11 @@ private fun RafeeqMainShell(viewModel: RafeeqViewModel) {
                                 onClick = { navigateToRoute(tab.route) },
                                 icon = { Icon(tab.icon, contentDescription = tab.labelAr) },
                                 label = { Text(tab.labelAr, maxLines = 1) },
-                                modifier = Modifier.testTag("nav_tab_${tab.route}")
+                                modifier = Modifier
+                                    .onGloballyPositioned { coords ->
+                                        tourTargets["tab_${tab.route}"] = coords.boundsInRoot()
+                                    }
+                                    .testTag("nav_tab_${tab.route}")
                             )
                         }
                     }
@@ -263,6 +278,7 @@ private fun RafeeqMainShell(viewModel: RafeeqViewModel) {
                         onToggleReminder = { viewModel.setDailyReminder(it) },
                         onOpenGlobalSearch = { navigateToRoute(ROUTE_GLOBAL_SEARCH) },
                         onOpenLiveRadio = { navigateToRoute(ROUTE_LIVE_RADIO) },
+                        onOpenMaqamat = { navigateToRoute(ROUTE_MAQAMAT) },
                         onOpenSurahStories = {
                             pendingStorySurah = 0
                             navigateToRoute(ROUTE_SURAH_STORIES)
@@ -458,10 +474,10 @@ private fun RafeeqMainShell(viewModel: RafeeqViewModel) {
                 }
 
                 composable(AppSection.STORIES.route) {
-                    StoriesFullScreen(
-                        favorites = favorites,
-                        onToggleFavorite = viewModel::toggleFavorite,
-                        onBack = { navController.popBackStack() }
+                    // Temporarily closed per user request; StoriesFullScreen & ProphetsAndCompanionsData remain preserved in the project.
+                    SectionTemporarilyClosedScreen(
+                        sectionTitleAr = AppSection.STORIES.titleAr,
+                        onBackToHome = { navigateToRoute(AppSection.HOME.route) }
                     )
                 }
 
@@ -494,6 +510,7 @@ private fun RafeeqMainShell(viewModel: RafeeqViewModel) {
                         onLoadDirectory = viewModel::loadAudioDirectory,
                         onPlaySurah = viewModel::playSurahRecitation,
                         onPlayRadio = viewModel::playRadioStation,
+                        onStopAudio = { viewModel.audioManager.stopAndDismiss() },
                         onDownloadSurah = viewModel::downloadSurah,
                         onTogglePlay = { viewModel.audioManager.togglePlayPause() },
                         onSeekTo = { viewModel.audioManager.seekTo(it) },
@@ -503,6 +520,10 @@ private fun RafeeqMainShell(viewModel: RafeeqViewModel) {
                         onNext = { viewModel.playNextSurahIfAvailable() },
                         volume = prefs.audioVolume,
                         onVolumeChange = viewModel::updateAudioVolume,
+                        clarityEnabled = prefs.audioClarityEnabled,
+                        warmthEnabled = prefs.audioWarmthEnabled,
+                        softReverbEnabled = prefs.audioSoftReverbEnabled,
+                        onUpdateAudioEffects = viewModel::updateAudioEnhancements,
                         onBack = { navController.popBackStack() }
                     )
                 }
@@ -521,6 +542,7 @@ private fun RafeeqMainShell(viewModel: RafeeqViewModel) {
                         onLoadDirectory = viewModel::loadAudioDirectory,
                         onPlaySurah = viewModel::playSurahRecitation,
                         onPlayRadio = viewModel::playRadioStation,
+                        onStopAudio = { viewModel.audioManager.stopAndDismiss() },
                         onDownloadSurah = viewModel::downloadSurah,
                         onTogglePlay = { viewModel.audioManager.togglePlayPause() },
                         onSeekTo = { viewModel.audioManager.seekTo(it) },
@@ -530,6 +552,42 @@ private fun RafeeqMainShell(viewModel: RafeeqViewModel) {
                         onNext = { viewModel.playNextSurahIfAvailable() },
                         volume = prefs.audioVolume,
                         onVolumeChange = viewModel::updateAudioVolume,
+                        clarityEnabled = prefs.audioClarityEnabled,
+                        warmthEnabled = prefs.audioWarmthEnabled,
+                        softReverbEnabled = prefs.audioSoftReverbEnabled,
+                        onUpdateAudioEffects = viewModel::updateAudioEnhancements,
+                        onBack = { navController.popBackStack() }
+                    )
+                }
+
+                composable(ROUTE_MAQAMAT) {
+                    AudioBroadcastScreen(
+                        reciters = reciters,
+                        radios = radios,
+                        loading = audioDirLoading,
+                        errorAr = audioDirError,
+                        downloads = downloads,
+                        downloadingKey = downloadingKey,
+                        downloadFeedback = downloadFeedback,
+                        audioState = audioState,
+                        initialTab = 2,
+                        onLoadDirectory = viewModel::loadAudioDirectory,
+                        onPlaySurah = viewModel::playSurahRecitation,
+                        onPlayRadio = viewModel::playRadioStation,
+                        onStopAudio = { viewModel.audioManager.stopAndDismiss() },
+                        onDownloadSurah = viewModel::downloadSurah,
+                        onTogglePlay = { viewModel.audioManager.togglePlayPause() },
+                        onSeekTo = { viewModel.audioManager.seekTo(it) },
+                        onSeekBy = { viewModel.audioManager.seekBy(it) },
+                        onToggleRepeat = { viewModel.audioManager.toggleRepeat() },
+                        onPrev = { viewModel.playPreviousSurahIfAvailable() },
+                        onNext = { viewModel.playNextSurahIfAvailable() },
+                        volume = prefs.audioVolume,
+                        onVolumeChange = viewModel::updateAudioVolume,
+                        clarityEnabled = prefs.audioClarityEnabled,
+                        warmthEnabled = prefs.audioWarmthEnabled,
+                        softReverbEnabled = prefs.audioSoftReverbEnabled,
+                        onUpdateAudioEffects = viewModel::updateAudioEnhancements,
                         onBack = { navController.popBackStack() }
                     )
                 }
@@ -566,10 +624,11 @@ private fun RafeeqMainShell(viewModel: RafeeqViewModel) {
             }
         }
 
-        // Interactive 9-step Guided Tour overlay above the live app screens
+        // Real Spotlight Interactive 9-step Guided Tour overlay above live app screens
         activeTourStep?.let { stepIdx ->
             GuidedTourOverlay(
                 stepIndex = stepIdx,
+                targetRects = tourTargets,
                 onNext = {
                     if (stepIdx >= rafeeqGuidedTourSteps.lastIndex) {
                         viewModel.setTourStep(null)

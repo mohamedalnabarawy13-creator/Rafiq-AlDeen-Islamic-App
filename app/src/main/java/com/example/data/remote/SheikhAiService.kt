@@ -48,7 +48,7 @@ private const val SHEIKH_SYSTEM_INSTRUCTION = """
    [المراجع والتحقق]
    [تنبيه الإفتاء] (في المسائل الشخصية أو الحساسة كالطلاق والمواريث والدماء والمعاملات المعقدة)
 2. اعتمد على المراجع المسترجعة المرفقة مع السؤال متى وجدت، واذكر السورة ورقم الآية بدقة دون تحريف نص أو تشكيل قرآني.
-3. لا تختلق آيات أو أحاديث أو أرقام أحاديث أو فتاوى أو روابط أبدًا. إن لم تتأكد من رقم حديث أو درجته فصرّح بذلك بأمانة.
+3. لا تختلق آيات أو أحاديث أو أرقام أحاديث أو فتاوى أو روابط أبدًا. إن لم تتأكد من رقم حديث أو درجته أو لم تتوفر إجابة موثوقة، فاعترف بعدم المعرفة بأمانة ووضّح ذلك بصراحة.
 4. ميّز بوضوح بين المتفق عليه والمختلف فيه، واذكر أقوال المذاهب الأربعة المعتبرة بإنصاف وهدوء دون تعصب.
 5. استعمل تشكيلًا واضحًا ومعتدلًا للنصوص القرآنية والأحاديث والمصطلحات المهمة دون تشكيل عشوائي مفرط يفسد القراءة.
 6. في الفتاوى الفردية الحساسة وضّح الحكم العام ثم وجّه المستخدم لمراجعة دار الإفتاء المصرية أو عالم ثقة مختص.
@@ -147,7 +147,7 @@ class SheikhAiService {
         retrievedContext: String = ""
     ): Flow<String> = flow {
         ensureFirebaseReady(context)
-        val chatHistory: List<Content> = historyPairs.map { (role, text) ->
+        val chatHistory: List<Content> = sanitizeAlternatingHistory(historyPairs).map { (role, text) ->
             content(role) { text(text) }
         }
         val enrichedPrompt = if (retrievedContext.isNotBlank()) {
@@ -212,6 +212,34 @@ class SheikhAiService {
     }
 
     companion object {
+        /**
+         * Ensures chat history strictly alternates user -> model -> user -> model
+         * and never ends on an unanswered 'user' turn (which causes Gemini HTTP 400).
+         */
+        internal fun sanitizeAlternatingHistory(pairs: List<Pair<String, String>>): List<Pair<String, String>> {
+            val cleaned = mutableListOf<Pair<String, String>>()
+            for ((rawRole, rawText) in pairs) {
+                val text = rawText.trim()
+                if (text.isEmpty()) continue
+                val role = if (rawRole == "model") "model" else "user"
+                if (cleaned.isEmpty()) {
+                    if (role == "user") cleaned.add(role to text)
+                } else {
+                    val last = cleaned.last()
+                    if (last.first == role) {
+                        // Replace consecutive same-role message with the latest one (e.g. retried user prompt)
+                        cleaned[cleaned.lastIndex] = role to text
+                    } else {
+                        cleaned.add(role to text)
+                    }
+                }
+            }
+            if (cleaned.isNotEmpty() && cleaned.last().first == "user") {
+                cleaned.removeAt(cleaned.lastIndex)
+            }
+            return cleaned
+        }
+
         fun describeErrorAr(e: Throwable): String {
             val raw = e.message.orEmpty()
             val msg = raw.lowercase()

@@ -197,6 +197,7 @@ data class AudioPlaybackState(
     val isPlaying: Boolean = false,
     val isBuffering: Boolean = false,
     val isLiveStream: Boolean = false,
+    val reconnecting: Boolean = false,
     val titleAr: String = "",
     val subtitleAr: String = "",
     val reciterId: Int? = null,
@@ -204,6 +205,10 @@ data class AudioPlaybackState(
     val currentPositionMs: Long = 0L,
     val durationMs: Long = 0L,
     val repeatEnabled: Boolean = false,
+    val effectsSupported: Boolean = true,
+    val clarityEnabled: Boolean = false,
+    val warmthEnabled: Boolean = false,
+    val softReverbEnabled: Boolean = false,
     val errorMessageAr: String? = null
 )
 

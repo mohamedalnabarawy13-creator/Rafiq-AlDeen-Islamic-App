@@ -59,3 +59,45 @@ fun IslamicStarDivider(
         drawCircle(color = color, radius = 1.6.dp.toPx(), center = Offset(cx, cy))
     }
 }
+
+/**
+ * Prominent antique-gold divider line with centered label or diamond jewel
+ * used to visually separate major sections on the redesigned Home & Hub screens.
+ */
+@Composable
+fun GoldenSectionDivider(
+    modifier: Modifier = Modifier,
+    color: Color = com.example.ui.theme.Gold500
+) {
+    Canvas(
+        modifier = modifier
+            .fillMaxWidth()
+            .height(14.dp)
+    ) {
+        val cy = size.height / 2f
+        val cx = size.width / 2f
+        val lineGap = 12.dp.toPx()
+
+        drawLine(
+            color = color.copy(alpha = 0.72f),
+            start = Offset(0f, cy),
+            end = Offset((cx - lineGap).coerceAtLeast(0f), cy),
+            strokeWidth = 1.2.dp.toPx()
+        )
+        drawLine(
+            color = color.copy(alpha = 0.72f),
+            start = Offset((cx + lineGap).coerceAtMost(size.width), cy),
+            end = Offset(size.width, cy),
+            strokeWidth = 1.2.dp.toPx()
+        )
+        val r = 4.5.dp.toPx()
+        val diamond = Path().apply {
+            moveTo(cx, cy - r)
+            lineTo(cx + r, cy)
+            lineTo(cx, cy + r)
+            lineTo(cx - r, cy)
+            close()
+        }
+        drawPath(diamond, color = color)
+    }
+}

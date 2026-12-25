@@ -2,7 +2,12 @@ package com.example.audio
 
 import android.content.Context
 import android.media.AudioAttributes
+import android.media.AudioFocusRequest
+import android.media.AudioManager
 import android.media.MediaPlayer
+import android.media.audiofx.Equalizer
+import android.media.audiofx.PresetReverb
+import android.os.Build
 import com.example.data.remote.NetworkClient
 import com.example.domain.AudioPlaybackState
 import kotlinx.coroutines.CoroutineScope
@@ -22,16 +27,60 @@ import java.io.FileOutputStream
 
 /**
  * Standalone global AudioPlayerManager decoupled from the Quran Mushaf screen.
- * Plays full verified Surah MP3 files (online or downloaded offline) and live Islamic radio streams.
+ * - Plays full verified Surah MP3 files (online or downloaded offline) and live Islamic radio streams.
+ * - Respects AudioFocus cleanly for calls & background playback.
+ * - Provides optional, subtle, non-destructive Android AudioFX (gentle voice clarity EQ,
+ *   warmth, and light small-room reverb) without changing speed, pitch, or words.
+ * - Automatically retries live radio streams briefly on transient network drops.
  */
 class AudioPlayerManager(private val context: Context) {
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
+    private val audioManager = context.getSystemService(Context.AUDIO_SERVICE) as AudioManager
+
     private var mediaPlayer: MediaPlayer? = null
+    private var equalizer: Equalizer? = null
+    private var presetReverb: PresetReverb? = null
     private var progressJob: Job? = null
+    private var reconnectJob: Job? = null
     private var onTrackCompleted: (() -> Unit)? = null
+    private var focusRequest: AudioFocusRequest? = null
+
+    private var lastSourceUrl: String? = null
+    private var lastTitleAr: String = ""
+    private var lastSubtitleAr: String = ""
+    private var lastIsLive: Boolean = false
+    private var lastReciterId: Int? = null
+    private var lastSurahNumber: Int? = null
+    private var reconnectAttempts: Int = 0
+
+    private var currentVolume: Float = 1.0f
+    private var clarityEnabled: Boolean = false
+    private var warmthEnabled: Boolean = false
+    private var softReverbEnabled: Boolean = false
 
     private val _state = MutableStateFlow(AudioPlaybackState())
     val state: StateFlow<AudioPlaybackState> = _state.asStateFlow()
+
+    private val focusChangeListener = AudioManager.OnAudioFocusChangeListener { focus ->
+        when (focus) {
+            AudioManager.AUDIOFOCUS_LOSS,
+            AudioManager.AUDIOFOCUS_LOSS_TRANSIENT -> {
+                runCatching {
+                    if (mediaPlayer?.isPlaying == true) {
+                        mediaPlayer?.pause()
+                        _state.value = _state.value.copy(isPlaying = false)
+                        stopProgressUpdates()
+                    }
+                }
+            }
+            AudioManager.AUDIOFOCUS_LOSS_TRANSIENT_CAN_DUCK -> {
+                runCatching { mediaPlayer?.setVolume(currentVolume * 0.25f, currentVolume * 0.25f) }
+            }
+            AudioManager.AUDIOFOCUS_GAIN -> {
+                runCatching { mediaPlayer?.setVolume(currentVolume, currentVolume) }
+            }
+        }
+    }
 
     fun setOnTrackCompletedListener(listener: (() -> Unit)?) {
         onTrackCompleted = listener
@@ -43,18 +92,37 @@ class AudioPlayerManager(private val context: Context) {
         subtitleAr: String,
         isLiveStream: Boolean,
         reciterId: Int? = null,
-        surahNumber: Int? = null
+        surahNumber: Int? = null,
+        isRetry: Boolean = false
     ) {
+        if (!isRetry) {
+            reconnectAttempts = 0
+            reconnectJob?.cancel()
+        }
+        lastSourceUrl = urlOrLocalPath
+        lastTitleAr = titleAr
+        lastSubtitleAr = subtitleAr
+        lastIsLive = isLiveStream
+        lastReciterId = reciterId
+        lastSurahNumber = surahNumber
+
         releasePlayer()
+        requestAudioFocus()
+
         _state.value = AudioPlaybackState(
             isPlaying = false,
             isBuffering = true,
             isLiveStream = isLiveStream,
+            reconnecting = isRetry,
             titleAr = titleAr,
             subtitleAr = subtitleAr,
             reciterId = reciterId,
             surahNumber = surahNumber,
-            repeatEnabled = _state.value.repeatEnabled
+            repeatEnabled = _state.value.repeatEnabled,
+            effectsSupported = true,
+            clarityEnabled = clarityEnabled,
+            warmthEnabled = warmthEnabled,
+            softReverbEnabled = softReverbEnabled
         )
 
         val player = MediaPlayer().apply {
@@ -65,12 +133,15 @@ class AudioPlayerManager(private val context: Context) {
                     .build()
             )
             setOnPreparedListener { mp ->
+                reconnectAttempts = 0
                 mp.isLooping = !isLiveStream && _state.value.repeatEnabled
                 mp.setVolume(currentVolume, currentVolume)
+                attachAndApplyEffects(mp)
                 mp.start()
                 _state.value = _state.value.copy(
                     isPlaying = true,
                     isBuffering = false,
+                    reconnecting = false,
                     durationMs = if (isLiveStream) 0L else mp.duration.toLong().coerceAtLeast(0L),
                     errorMessageAr = null
                 )
@@ -86,15 +157,22 @@ class AudioPlayerManager(private val context: Context) {
                         stopProgressUpdates()
                         onTrackCompleted?.invoke()
                     }
+                } else {
+                    scheduleLiveReconnect()
                 }
             }
             setOnErrorListener { _, what, extra ->
-                _state.value = _state.value.copy(
-                    isPlaying = false,
-                    isBuffering = false,
-                    errorMessageAr = "تعذّر تشغيل الصوت حاليًا (رمز $what/$extra). تحقّق من الاتصال بالإنترنت أو جرّب مصدرًا آخر."
-                )
                 stopProgressUpdates()
+                if (isLiveStream && reconnectAttempts < 2) {
+                    scheduleLiveReconnect()
+                } else {
+                    _state.value = _state.value.copy(
+                        isPlaying = false,
+                        isBuffering = false,
+                        reconnecting = false,
+                        errorMessageAr = "تعذّر تشغيل الصوت حاليًا (رمز $what/$extra). تحقّق من الاتصال بالإنترنت أو جرّب مصدرًا آخر."
+                    )
+                }
                 true
             }
         }
@@ -108,8 +186,152 @@ class AudioPlayerManager(private val context: Context) {
             _state.value = _state.value.copy(
                 isPlaying = false,
                 isBuffering = false,
+                reconnecting = false,
                 errorMessageAr = "تعذّر فتح الرابط الصوتي: ${e.localizedMessage ?: "خطأ غير معروف"}"
             )
+        }
+    }
+
+    private fun scheduleLiveReconnect() {
+        val url = lastSourceUrl ?: return
+        reconnectAttempts++
+        _state.value = _state.value.copy(
+            isPlaying = false,
+            isBuffering = true,
+            reconnecting = true,
+            errorMessageAr = "انقطع البث مؤقتًا — جارٍ إعادة الاتصال ($reconnectAttempts/2)..."
+        )
+        reconnectJob?.cancel()
+        reconnectJob = scope.launch {
+            delay(2500L)
+            playSource(
+                urlOrLocalPath = url,
+                titleAr = lastTitleAr,
+                subtitleAr = lastSubtitleAr,
+                isLiveStream = true,
+                reciterId = lastReciterId,
+                surahNumber = lastSurahNumber,
+                isRetry = true
+            )
+        }
+    }
+
+    fun applyEnhancementPrefs(clarity: Boolean, warmth: Boolean, softReverb: Boolean) {
+        clarityEnabled = clarity
+        warmthEnabled = warmth
+        softReverbEnabled = softReverb
+        _state.value = _state.value.copy(
+            clarityEnabled = clarity,
+            warmthEnabled = warmth,
+            softReverbEnabled = softReverb
+        )
+        val mp = mediaPlayer
+        if (mp != null) {
+            applyEffectsToActiveSession()
+        }
+    }
+
+    private fun attachAndApplyEffects(mp: MediaPlayer) {
+        releaseEffects()
+        val sessionId = runCatching { mp.audioSessionId }.getOrDefault(0)
+        if (sessionId == 0) return
+
+        var supported = false
+        runCatching {
+            equalizer = Equalizer(0, sessionId)
+            supported = true
+        }
+        runCatching {
+            presetReverb = PresetReverb(0, sessionId)
+            mp.attachAuxEffect(presetReverb!!.id)
+            mp.setAuxEffectSendLevel(if (softReverbEnabled) 0.14f else 0f)
+            supported = true
+        }
+        _state.value = _state.value.copy(effectsSupported = supported)
+        applyEffectsToActiveSession()
+    }
+
+    private fun applyEffectsToActiveSession() {
+        runCatching {
+            val eq = equalizer
+            if (eq != null) {
+                val wantEq = clarityEnabled || warmthEnabled
+                eq.enabled = wantEq
+                if (wantEq) {
+                    val bands = eq.numberOfBands
+                    val maxLevel = eq.bandLevelRange[1].toInt()
+                    val minLevel = eq.bandLevelRange[0].toInt()
+                    for (b in 0 until bands) {
+                        val centerHz = eq.getCenterFreq(b.toShort()) / 1000 // Hz
+                        var delta = 0
+                        // Very subtle non-distorting voice presence & warmth boosts (capped well below clipping)
+                        if (clarityEnabled && centerHz in 1800..4500) {
+                            delta += (maxLevel * 0.22f).toInt()
+                        }
+                        if (clarityEnabled && centerHz < 120) {
+                            delta += (minLevel * 0.10f).toInt() // trim subtle low rumble
+                        }
+                        if (warmthEnabled && centerHz in 140..420) {
+                            delta += (maxLevel * 0.16f).toInt()
+                        }
+                        if (warmthEnabled && centerHz >= 6000) {
+                            delta += (maxLevel * 0.08f).toInt()
+                        }
+                        eq.setBandLevel(b.toShort(), delta.coerceIn(minLevel, maxLevel).toShort())
+                    }
+                }
+            }
+        }
+        runCatching {
+            val rev = presetReverb
+            if (rev != null) {
+                rev.preset = PresetReverb.PRESET_SMALLROOM
+                rev.enabled = softReverbEnabled
+                mediaPlayer?.setAuxEffectSendLevel(if (softReverbEnabled) 0.14f else 0f)
+            }
+        }
+    }
+
+    private fun releaseEffects() {
+        runCatching { equalizer?.release() }
+        equalizer = null
+        runCatching { presetReverb?.release() }
+        presetReverb = null
+    }
+
+    private fun requestAudioFocus() {
+        runCatching {
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+                val req = AudioFocusRequest.Builder(AudioManager.AUDIOFOCUS_GAIN)
+                    .setAudioAttributes(
+                        AudioAttributes.Builder()
+                            .setUsage(AudioAttributes.USAGE_MEDIA)
+                            .setContentType(AudioAttributes.CONTENT_TYPE_SPEECH)
+                            .build()
+                    )
+                    .setOnAudioFocusChangeListener(focusChangeListener)
+                    .build()
+                focusRequest = req
+                audioManager.requestAudioFocus(req)
+            } else {
+                @Suppress("DEPRECATION")
+                audioManager.requestAudioFocus(
+                    focusChangeListener,
+                    AudioManager.STREAM_MUSIC,
+                    AudioManager.AUDIOFOCUS_GAIN
+                )
+            }
+        }
+    }
+
+    private fun abandonAudioFocus() {
+        runCatching {
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+                focusRequest?.let { audioManager.abandonAudioFocusRequest(it) }
+            } else {
+                @Suppress("DEPRECATION")
+                audioManager.abandonAudioFocus(focusChangeListener)
+            }
         }
     }
 
@@ -121,6 +343,7 @@ class AudioPlayerManager(private val context: Context) {
                 _state.value = _state.value.copy(isPlaying = false)
                 stopProgressUpdates()
             } else {
+                requestAudioFocus()
                 mp.start()
                 _state.value = _state.value.copy(isPlaying = true)
                 if (!_state.value.isLiveStream) startProgressUpdates()
@@ -153,8 +376,6 @@ class AudioPlayerManager(private val context: Context) {
         }
     }
 
-    private var currentVolume: Float = 1.0f
-
     fun setVolume(volume: Float) {
         currentVolume = volume.coerceIn(0f, 1f)
         runCatching {
@@ -163,8 +384,14 @@ class AudioPlayerManager(private val context: Context) {
     }
 
     fun stopAndDismiss() {
+        reconnectJob?.cancel()
         releasePlayer()
-        _state.value = AudioPlaybackState()
+        abandonAudioFocus()
+        _state.value = AudioPlaybackState(
+            clarityEnabled = clarityEnabled,
+            warmthEnabled = warmthEnabled,
+            softReverbEnabled = softReverbEnabled
+        )
     }
 
     private fun startProgressUpdates() {
@@ -192,12 +419,9 @@ class AudioPlayerManager(private val context: Context) {
 
     private fun releasePlayer() {
         stopProgressUpdates()
-        runCatching {
-            mediaPlayer?.stop()
-        }
-        runCatching {
-            mediaPlayer?.release()
-        }
+        releaseEffects()
+        runCatching { mediaPlayer?.stop() }
+        runCatching { mediaPlayer?.release() }
         mediaPlayer = null
     }
 

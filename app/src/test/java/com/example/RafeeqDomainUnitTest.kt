@@ -17,6 +17,8 @@ import com.example.domain.IslamicRagRetriever
 import com.example.domain.PrayerTimeCalculator
 import com.example.domain.ProphetsAndCompanionsData
 import com.example.domain.QuizAndGuidanceData
+import com.example.data.remote.SheikhAiService
+import com.example.domain.QuranMaqamatData
 import com.example.domain.QuranMetadata
 import com.example.domain.RevelationReasonStatus
 import com.example.domain.SurahStoriesData
@@ -323,6 +325,37 @@ class RafeeqDomainUnitTest {
         assertEquals(listOf("fajr", "dhuhr", "asr", "maghrib", "isha"), PrayerAlarmKeys.ALL_KEYS)
         assertEquals("الفجر", PrayerAlarmKeys.labelAr("fajr"))
         assertEquals("العشاء", PrayerAlarmKeys.labelAr("isha"))
+    }
+
+    @Test
+    fun sheikhHistorySanitizer_enforcesAlternatingUserModelPairs() {
+        val messy = listOf(
+            "model" to "رد مبكر بدون سؤال",
+            "user" to "السؤال الأول",
+            "user" to "   ",
+            "user" to "السؤال الأول بعد تعديل",
+            "model" to "الجواب الأول",
+            "user" to "سؤال فشل دون رد"
+        )
+        val cleaned = SheikhAiService.sanitizeAlternatingHistory(messy)
+        assertEquals(2, cleaned.size)
+        assertEquals("user" to "السؤال الأول بعد تعديل", cleaned[0])
+        assertEquals("model" to "الجواب الأول", cleaned[1])
+
+        assertTrue(SheikhAiService.sanitizeAlternatingHistory(listOf("user" to "سؤال واحد")).isEmpty())
+    }
+
+    @Test
+    fun quranMaqamat_containsAllEightWithMinshawiSpotlightAndFiltering() {
+        val all = QuranMaqamatData.allMaqamat
+        assertEquals(8, all.size)
+        assertEquals(8, all.map { it.id }.distinct().size)
+        assertTrue(all.any { it.id == "nahawand" })
+        assertTrue(all.any { m -> m.famousReciters.any { it.isMinshawiFeatured } })
+        assertTrue(QuranMaqamatData.HONESTY_NOTE_AR.contains("MP3Quran"))
+        assertTrue(QuranMaqamatData.filterMaqamat("المنشاوي").isNotEmpty())
+        assertTrue(QuranMaqamatData.filterMaqamat("النهاوند").any { it.id == "nahawand" })
+        assertEquals(8, QuranMaqamatData.filterMaqamat("").size)
     }
 }
 

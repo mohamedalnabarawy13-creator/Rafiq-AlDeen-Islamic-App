@@ -165,11 +165,19 @@ object AdhanAlarmManager {
 
         val builder = NotificationCompat.Builder(context, CHANNEL_ID)
             .setSmallIcon(R.drawable.ic_launcher_foreground)
-            .setContentTitle("حان الآن موعد صلاة $prayerNameAr")
-            .setContentText("الوقت: $prayerTimeAr — ${mode.labelAr}")
+            .setContentTitle("الله أكبر، الله أكبر • صلاة $prayerNameAr")
+            .setContentText("حان الآن موعد صلاة $prayerNameAr ($prayerTimeAr) — ${mode.labelAr}")
+            .setStyle(
+                NotificationCompat.BigTextStyle().bigText(
+                    "الله أكبر، الله أكبر\nحان الآن موعد صلاة $prayerNameAr" +
+                        (if (prayerTimeAr.isNotBlank()) " الساعة $prayerTimeAr" else "") +
+                        "\nالوضع: ${mode.labelAr}"
+                )
+            )
             .setPriority(NotificationCompat.PRIORITY_MAX)
             .setCategory(NotificationCompat.CATEGORY_ALARM)
             .setAutoCancel(true)
+            .setOnlyAlertOnce(true)
             .setContentIntent(fullPending)
             .setVisibility(NotificationCompat.VISIBILITY_PUBLIC)
 
@@ -183,11 +191,28 @@ object AdhanAlarmManager {
 
         nm.notify(requestCodeFor(prayerKey), builder.build())
     }
+
+    private const val GUARD_PREFS = "rafeeq_adhan_guard"
+    private const val DUPLICATE_WINDOW_MS = 120_000L
+
+    /** Prevents duplicate firing if the system delivers a prayer alarm twice within 2 minutes. */
+    fun shouldFireNow(context: Context, prayerKey: String, nowMs: Long = System.currentTimeMillis()): Boolean {
+        val prefs = context.getSharedPreferences(GUARD_PREFS, Context.MODE_PRIVATE)
+        val lastMs = prefs.getLong("last_fire_$prayerKey", 0L)
+        if (nowMs - lastMs in 0 until DUPLICATE_WINDOW_MS) {
+            return false
+        }
+        prefs.edit().putLong("last_fire_$prayerKey", nowMs).apply()
+        return true
+    }
 }
 
 class AdhanAlarmReceiver : BroadcastReceiver() {
     override fun onReceive(context: Context, intent: Intent) {
         val key = intent.getStringExtra(AdhanAlarmManager.EXTRA_PRAYER_KEY) ?: return
+        if (!AdhanAlarmManager.shouldFireNow(context, key)) {
+            return
+        }
         val name = intent.getStringExtra(AdhanAlarmManager.EXTRA_PRAYER_NAME) ?: PrayerAlarmKeys.labelAr(key)
         val time = intent.getStringExtra(AdhanAlarmManager.EXTRA_PRAYER_TIME).orEmpty()
         val mode = intent.getStringExtra(AdhanAlarmManager.EXTRA_ALERT_MODE)

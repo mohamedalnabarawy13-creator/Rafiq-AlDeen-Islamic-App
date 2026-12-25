@@ -36,8 +36,8 @@ val QuranCreamInk = Color(0xFF1E241E)
 val QuranWhiteBg = Color(0xFFFFFFFF)
 val QuranWhiteInk = Color(0xFF18221E)
 val QuranNightBg = Color(0xFF000000)
-val QuranNightInk = Color(0xFFEBE6DC)
-val QuranNightOrnament = Color(0xFFC2B9A5)
+val QuranNightInk = Color(0xFFFFFFFF)
+val QuranNightOrnament = Color(0xFFC7A652)
 
 // Semantic Feedback Colors
 val ErrorRedLight = Color(0xFFB3261E)

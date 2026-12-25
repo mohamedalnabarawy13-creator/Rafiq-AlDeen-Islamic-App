@@ -215,6 +215,7 @@ class RafeeqViewModel(application: Application) : AndroidViewModel(application) 
         seedDefaultTasbihs()
         observeCityChanges()
         observeVolumeChanges()
+        observeAudioEnhancementChanges()
         refreshStorageStats()
         audioManager.setOnTrackCompletedListener { playNextSurahIfAvailable() }
     }
@@ -224,6 +225,16 @@ class RafeeqViewModel(application: Application) : AndroidViewModel(application) 
             prefs.map { it.audioVolume }.distinctUntilChanged().collect { vol ->
                 audioManager.setVolume(vol)
             }
+        }
+    }
+
+    private fun observeAudioEnhancementChanges() {
+        viewModelScope.launch {
+            prefs.map { Triple(it.audioClarityEnabled, it.audioWarmthEnabled, it.audioSoftReverbEnabled) }
+                .distinctUntilChanged()
+                .collect { (clarity, warmth, reverb) ->
+                    audioManager.applyEnhancementPrefs(clarity, warmth, reverb)
+                }
         }
     }
 
@@ -329,6 +340,11 @@ class RafeeqViewModel(application: Application) : AndroidViewModel(application) 
     fun updateAudioVolume(vol: Float) {
         audioManager.setVolume(vol)
         viewModelScope.launch { prefsRepo.updateAudioVolume(vol) }
+    }
+
+    fun updateAudioEnhancements(clarity: Boolean, warmth: Boolean, softReverb: Boolean) {
+        audioManager.applyEnhancementPrefs(clarity, warmth, softReverb)
+        viewModelScope.launch { prefsRepo.updateAudioEnhancements(clarity, warmth, softReverb) }
     }
 
     fun completeWelcomeOverview(startTour: Boolean) {

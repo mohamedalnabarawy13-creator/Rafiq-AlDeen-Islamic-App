@@ -30,8 +30,36 @@ import kotlin.math.cos
 import kotlin.math.sin
 
 /**
- * Ornate horizontal Surah header banner inspired by classic Madinah Mushaf & Ayah app.
- * Pure Compose Canvas vector filigree — scales crisply on every screen density and theme.
+ * Full-height double vertical antique-gold side frame matching the attached Al-Fatihah Mushaf reference.
+ */
+@Composable
+fun MushafPageSideFrame(
+    accentColor: Color,
+    modifier: Modifier = Modifier
+) {
+    Canvas(modifier = modifier.fillMaxSize()) {
+        val w = size.width
+        val h = size.height
+        val outerStroke = 1.4.dp.toPx()
+        val innerStroke = 0.85.dp.toPx()
+        val outerInset = 3.dp.toPx()
+        val innerInset = 7.dp.toPx()
+
+        // Left double vertical gold border
+        drawLine(accentColor.copy(alpha = 0.85f), Offset(outerInset, 0f), Offset(outerInset, h), outerStroke)
+        drawLine(accentColor.copy(alpha = 0.55f), Offset(innerInset, 0f), Offset(innerInset, h), innerStroke)
+
+        // Right double vertical gold border
+        drawLine(accentColor.copy(alpha = 0.85f), Offset(w - outerInset, 0f), Offset(w - outerInset, h), outerStroke)
+        drawLine(accentColor.copy(alpha = 0.55f), Offset(w - innerInset, 0f), Offset(w - innerInset, h), innerStroke)
+    }
+}
+
+/**
+ * Ornate horizontal Surah header banner faithfully modeled after the attached Al-Fatihah reference:
+ *  - Crisp antique-gold double horizontal bars top and bottom
+ *  - Symmetrical curved gold brackets framing scrolling arabesque side medallions
+ *  - Pure centered white Uthmani calligraphy ("سُورَةُ الْفَاتِحَةِ")
  */
 @Composable
 fun MushafSurahBanner(
@@ -43,75 +71,102 @@ fun MushafSurahBanner(
     Box(
         modifier = modifier
             .fillMaxWidth()
-            .height(54.dp)
+            .height(66.dp)
             .padding(vertical = 4.dp),
         contentAlignment = Alignment.Center
     ) {
         Canvas(modifier = Modifier.fillMaxSize()) {
             val w = size.width
             val h = size.height
-            val strokeThin = 1.dp.toPx()
-            val strokeMed = 1.4.dp.toPx()
-            val frameColor = accentColor.copy(alpha = 0.62f)
-            val detailColor = accentColor.copy(alpha = 0.38f)
+            val thick = 1.8.dp.toPx()
+            val thin = 0.9.dp.toPx()
+            val goldBright = accentColor.copy(alpha = 0.92f)
+            val goldSoft = accentColor.copy(alpha = 0.58f)
 
-            // Outer double border
-            drawRoundRect(
-                color = frameColor,
-                topLeft = Offset(2.dp.toPx(), 1.dp.toPx()),
-                size = Size(w - 4.dp.toPx(), h - 2.dp.toPx()),
-                cornerRadius = CornerRadius(6.dp.toPx(), 6.dp.toPx()),
-                style = Stroke(strokeMed)
+            // Outer gold horizontal rectangle framing the whole banner
+            drawRect(
+                color = goldBright,
+                topLeft = Offset(1.dp.toPx(), 2.dp.toPx()),
+                size = Size(w - 2.dp.toPx(), h - 4.dp.toPx()),
+                style = Stroke(thick)
             )
-            drawRoundRect(
-                color = detailColor,
-                topLeft = Offset(6.dp.toPx(), 4.dp.toPx()),
-                size = Size(w - 12.dp.toPx(), h - 8.dp.toPx()),
-                cornerRadius = CornerRadius(4.dp.toPx(), 4.dp.toPx()),
-                style = Stroke(strokeThin)
+            // Inner gold border
+            drawRect(
+                color = goldSoft,
+                topLeft = Offset(5.dp.toPx(), 6.dp.toPx()),
+                size = Size(w - 10.dp.toPx(), h - 12.dp.toPx()),
+                style = Stroke(thin)
             )
 
-            // Side 8-point rosettes & geometric vine strokes (left & right wings)
-            val rosettePositions = listOf(w * 0.14f, w * 0.86f)
-            rosettePositions.forEach { cx ->
-                val cy = h / 2f
-                val rOuter = h * 0.32f
-                val rInner = h * 0.17f
-                drawCircle(color = detailColor, radius = rOuter, center = Offset(cx, cy), style = Stroke(strokeThin))
-                val path = Path()
+            // Left & right arabesque medallion wings
+            val cy = h / 2f
+            val leftCenter = w * 0.12f
+            val rightCenter = w * 0.88f
+            val rOuter = h * 0.34f
+            val rInner = h * 0.19f
+
+            listOf(leftCenter, rightCenter).forEachIndexed { idx, cx ->
+                val dir = if (idx == 0) 1f else -1f
+                // Side tinted gold panel behind filigree
+                drawCircle(
+                    color = accentColor.copy(alpha = 0.12f),
+                    radius = rOuter,
+                    center = Offset(cx, cy)
+                )
+                drawCircle(
+                    color = goldBright,
+                    radius = rOuter,
+                    center = Offset(cx, cy),
+                    style = Stroke(thin)
+                )
+                // 8-petal islamic rosette
+                val star = Path()
                 val pts = 8
                 for (i in 0 until pts * 2) {
-                    val rad = (i * Math.PI / pts).toFloat()
-                    val r = if (i % 2 == 0) rOuter else rInner
-                    val px = cx + r * cos(rad)
-                    val py = cy + r * sin(rad)
-                    if (i == 0) path.moveTo(px, py) else path.lineTo(px, py)
+                    val angle = (i * Math.PI / pts).toFloat()
+                    val r = if (i % 2 == 0) rOuter * 0.92f else rInner
+                    val px = cx + r * cos(angle)
+                    val py = cy + r * sin(angle)
+                    if (i == 0) star.moveTo(px, py) else star.lineTo(px, py)
                 }
-                path.close()
-                drawPath(path, color = frameColor.copy(alpha = 0.45f), style = Stroke(strokeThin))
-                drawCircle(color = frameColor, radius = 3.dp.toPx(), center = Offset(cx, cy))
+                star.close()
+                drawPath(star, color = goldBright, style = Stroke(thin))
+                drawCircle(color = goldBright, radius = 3.2.dp.toPx(), center = Offset(cx, cy))
+
+                // Delicate scrolling vine curls inward toward center title
+                val curl = Path().apply {
+                    moveTo(cx + dir * rOuter, cy)
+                    cubicTo(
+                        cx + dir * (rOuter + 12.dp.toPx()), cy - h * 0.28f,
+                        cx + dir * (rOuter + 26.dp.toPx()), cy - h * 0.16f,
+                        cx + dir * (rOuter + 20.dp.toPx()), cy
+                    )
+                    cubicTo(
+                        cx + dir * (rOuter + 26.dp.toPx()), cy + h * 0.16f,
+                        cx + dir * (rOuter + 12.dp.toPx()), cy + h * 0.28f,
+                        cx + dir * rOuter, cy
+                    )
+                }
+                drawPath(curl, color = goldSoft, style = Stroke(thin))
             }
 
-            // Inner arch brackets framing the Surah title
-            val titleHalfW = w * 0.24f
-            listOf(w / 2f - titleHalfW, w / 2f + titleHalfW).forEachIndexed { idx, bx ->
+            // Inner pointed arch brackets flanking Surah name
+            val halfTitleW = w * 0.27f
+            listOf(w / 2f - halfTitleW, w / 2f + halfTitleW).forEachIndexed { idx, bx ->
                 val dir = if (idx == 0) -1f else 1f
-                val bracket = Path().apply {
-                    moveTo(bx, 4.dp.toPx())
-                    quadraticTo(bx + dir * 14.dp.toPx(), h / 2f, bx, h - 4.dp.toPx())
+                val arch = Path().apply {
+                    moveTo(bx, 6.dp.toPx())
+                    quadraticTo(bx + dir * 16.dp.toPx(), cy, bx, h - 6.dp.toPx())
                 }
-                drawPath(bracket, color = frameColor, style = Stroke(strokeMed))
+                drawPath(arch, color = goldBright, style = Stroke(thick))
+                drawCircle(color = goldBright, radius = 2.6.dp.toPx(), center = Offset(bx + dir * 8.dp.toPx(), cy))
             }
-
-            // Subtle side horizontal ornament lines
-            drawLine(detailColor, Offset(14.dp.toPx(), h / 2f), Offset(w * 0.08f, h / 2f), strokeThin)
-            drawLine(detailColor, Offset(w * 0.92f, h / 2f), Offset(w - 14.dp.toPx(), h / 2f), strokeThin)
         }
 
         Text(
             text = "سُورَةُ $surahNameAr",
             fontFamily = AmiriFontFamily,
-            fontSize = 21.sp,
+            fontSize = 23.sp,
             fontWeight = FontWeight.Bold,
             color = inkColor,
             textAlign = TextAlign.Center,
@@ -121,7 +176,8 @@ fun MushafSurahBanner(
 }
 
 /**
- * Ornate circular ayah-end rosette containing the Arabic-Indic ayah numeral.
+ * Ornate gold-outlined circular ayah-end rosette with crisp white Arabic-Indic numeral,
+ * faithfully matching the attached Al-Fatihah reference image.
  */
 @Composable
 fun MushafAyahMarker(
@@ -132,17 +188,17 @@ fun MushafAyahMarker(
 ) {
     val label = QuranMetadata.toArabicDigits(ayahNumber)
     Box(
-        modifier = modifier.size(28.dp),
+        modifier = modifier.size(30.dp),
         contentAlignment = Alignment.Center
     ) {
         Canvas(modifier = Modifier.fillMaxSize()) {
             val c = Offset(size.width / 2f, size.height / 2f)
-            val rOuter = size.minDimension / 2f - 1.5.dp.toPx()
-            val rInner = rOuter - 2.6.dp.toPx()
+            val rOuter = size.minDimension / 2f - 1.dp.toPx()
+            val rInner = rOuter - 3.dp.toPx()
 
-            // Outer scalloped 8-point ring
+            // Outer scalloped 10-point gold rosette
             val star = Path()
-            val pts = 8
+            val pts = 10
             for (i in 0 until pts * 2) {
                 val angle = (i * Math.PI / pts - Math.PI / 2.0).toFloat()
                 val r = if (i % 2 == 0) rOuter else rInner
@@ -151,14 +207,18 @@ fun MushafAyahMarker(
                 if (i == 0) star.moveTo(x, y) else star.lineTo(x, y)
             }
             star.close()
-            drawPath(star, color = accentColor.copy(alpha = 0.72f), style = Stroke(1.dp.toPx()))
-            drawCircle(color = accentColor.copy(alpha = 0.16f), radius = rInner)
-            drawCircle(color = accentColor.copy(alpha = 0.55f), radius = rInner, style = Stroke(0.75.dp.toPx()))
+            drawPath(star, color = accentColor.copy(alpha = 0.88f), style = Stroke(1.05.dp.toPx()))
+            drawCircle(color = accentColor.copy(alpha = 0.14f), radius = rInner)
+            drawCircle(color = accentColor.copy(alpha = 0.72f), radius = rInner - 0.8.dp.toPx(), style = Stroke(0.85.dp.toPx()))
         }
         Text(
             text = label,
             fontFamily = AmiriFontFamily,
-            fontSize = if (ayahNumber >= 100) 8.5.sp else 10.sp,
+            fontSize = when {
+                ayahNumber >= 100 -> 8.5.sp
+                ayahNumber >= 10 -> 10.sp
+                else -> 11.5.sp
+            },
             fontWeight = FontWeight.Bold,
             color = inkColor,
             maxLines = 1,
@@ -168,7 +228,7 @@ fun MushafAyahMarker(
 }
 
 /**
- * Bottom-left ornate pill badge matching the Ayah Mushaf footer:
+ * Subtle gold-framed bottom pill displaying page number and Hizb quarter:
  * e.g.  [ ١/٤ الحزب ٥٤ | ٥٣٤ ]
  */
 @Composable
@@ -185,32 +245,31 @@ fun MushafFooterPill(
     Box(
         modifier = modifier
             .height(28.dp)
-            .width(156.dp),
+            .width(164.dp),
         contentAlignment = Alignment.Center
     ) {
         Canvas(modifier = Modifier.fillMaxSize()) {
             val w = size.width
             val h = size.height
             drawRoundRect(
-                color = accentColor.copy(alpha = 0.10f),
+                color = accentColor.copy(alpha = 0.08f),
                 topLeft = Offset(1.dp.toPx(), 1.dp.toPx()),
                 size = Size(w - 2.dp.toPx(), h - 2.dp.toPx()),
                 cornerRadius = CornerRadius(h / 2f, h / 2f)
             )
             drawRoundRect(
-                color = accentColor.copy(alpha = 0.55f),
+                color = accentColor.copy(alpha = 0.72f),
                 topLeft = Offset(1.dp.toPx(), 1.dp.toPx()),
                 size = Size(w - 2.dp.toPx(), h - 2.dp.toPx()),
                 cornerRadius = CornerRadius(h / 2f, h / 2f),
-                style = Stroke(1.dp.toPx())
+                style = Stroke(1.05.dp.toPx())
             )
-            // Vertical divider between Hizb and Page
             val divX = w * 0.36f
             drawLine(
-                color = accentColor.copy(alpha = 0.45f),
+                color = accentColor.copy(alpha = 0.6f),
                 start = Offset(divX, 5.dp.toPx()),
                 end = Offset(divX, h - 5.dp.toPx()),
-                strokeWidth = 0.8.dp.toPx()
+                strokeWidth = 0.9.dp.toPx()
             )
         }
         Row(
@@ -225,7 +284,7 @@ fun MushafFooterPill(
                 fontFamily = AmiriFontFamily,
                 fontSize = 12.sp,
                 fontWeight = FontWeight.Bold,
-                color = inkColor.copy(alpha = 0.9f),
+                color = inkColor.copy(alpha = 0.94f),
                 modifier = Modifier.width(38.dp),
                 textAlign = TextAlign.Center
             )
@@ -233,7 +292,7 @@ fun MushafFooterPill(
                 text = hizbLabel,
                 fontFamily = AmiriFontFamily,
                 fontSize = 11.sp,
-                color = inkColor.copy(alpha = 0.82f),
+                color = accentColor.copy(alpha = 0.92f),
                 modifier = Modifier.weight(1f),
                 textAlign = TextAlign.Center,
                 maxLines = 1

@@ -31,8 +31,11 @@ import androidx.compose.material.icons.rounded.Bookmark
 import androidx.compose.material.icons.rounded.BookmarkBorder
 import androidx.compose.material.icons.rounded.ContentCopy
 import androidx.compose.material.icons.rounded.DeleteOutline
+import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.material.icons.rounded.FormatSize
+import androidx.compose.material.icons.rounded.Info
 import androidx.compose.material.icons.rounded.Share
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.AssistChip
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
@@ -41,6 +44,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -60,8 +64,10 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.example.data.local.FavoriteEntity
 import com.example.data.local.SheikhChatMessageEntity
+import com.example.FirebaseInitStatus
 import com.example.domain.AiResponseState
 import com.example.ui.components.ErrorBanner
+import com.example.ui.components.GoldenSectionDivider
 import com.example.ui.components.SectionHeaderRow
 import com.example.ui.components.sharePlainText
 
@@ -81,6 +87,7 @@ fun AskSheikhScreen(
     var inputText by remember { mutableStateOf("") }
     var lastFailedQuestion by remember { mutableStateOf<String?>(null) }
     var fontScaleSp by remember { mutableFloatStateOf(15.5f) }
+    var showDiagnosticDialog by remember { mutableStateOf(false) }
     val listState = rememberLazyListState()
 
     val starters = listOf(
@@ -108,6 +115,9 @@ fun AskSheikhScreen(
             subtitleAr = "مساعد إسلامي مرتبط بالموسوعة والمراجع والأدلة",
             onBack = onBack,
             trailing = {
+                IconButton(onClick = { showDiagnosticDialog = true }, modifier = Modifier.testTag("sheikh_diagnostics_button")) {
+                    Icon(Icons.Rounded.Info, contentDescription = "فحص حالة الاتصال والتهيئة", tint = MaterialTheme.colorScheme.primary)
+                }
                 IconButton(
                     onClick = {
                         fontScaleSp = when {
@@ -329,6 +339,30 @@ fun AskSheikhScreen(
             }
         }
 
+        // Multi-turn follow-up quick actions when an answer is already present
+        if (messages.any { it.role == "model" } && aiState !is AiResponseState.Loading && aiState !is AiResponseState.Streaming) {
+            LazyRow(
+                contentPadding = PaddingValues(horizontal = 12.dp, vertical = 4.dp),
+                horizontalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                items(
+                    listOf(
+                        "اشرح لي بتفصيل أكثر",
+                        "اذكر الأدلة والمصادر الموثوقة",
+                        "وضّح الخلاف الفقهي المعتبر"
+                    )
+                ) { followUp ->
+                    AssistChip(
+                        onClick = {
+                            lastFailedQuestion = followUp
+                            onSendQuestion(followUp)
+                        },
+                        label = { Text(followUp, style = MaterialTheme.typography.labelSmall) }
+                    )
+                }
+            }
+        }
+
         // Composer Row
         Surface(
             color = MaterialTheme.colorScheme.surface,
@@ -377,6 +411,40 @@ fun AskSheikhScreen(
                 }
             }
         }
+    }
+
+    if (showDiagnosticDialog) {
+        val resOk = remember { FirebaseInitStatus.checkResourcesPresent(context) }
+        val netOk = remember { FirebaseInitStatus.isNetworkConnected(context) }
+        val initOk = FirebaseInitStatus.isInitialized
+        val appCheckOk = FirebaseInitStatus.appCheckInstalled
+        AlertDialog(
+            onDismissRequest = { showDiagnosticDialog = false },
+            title = { Text("تشخيص حالة «اسأل الشيخ»") },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Text("• موارد Firebase داخل النسخة: ${if (resOk) "متوفرة ✓" else "مفقودة ✗"}", style = MaterialTheme.typography.bodySmall)
+                    Text("• تهيئة FirebaseApp: ${if (initOk) "مُهيّأة ✓" else "غير مهيّأة ✗"}", style = MaterialTheme.typography.bodySmall)
+                    Text("• وضع الأمان (App Check): ${FirebaseInitStatus.appCheckModeAr()} (${if (appCheckOk) "مُثبّت ✓" else "غير مُثبّت"})", style = MaterialTheme.typography.bodySmall)
+                    Text("• الاتصال بالإنترنت: ${if (netOk) "متصل ✓" else "غير متصل ✗"}", style = MaterialTheme.typography.bodySmall)
+                    Text(
+                        "• الخصوصية: لا يتم تخزين أو عرض أي مفتاح سري داخل التطبيق.",
+                        style = MaterialTheme.typography.labelSmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                    if (!initOk || !resOk) {
+                        Text(
+                            FirebaseInitStatus.diagnosticMessageAr ?: "تأكد من تضمين app/google-services.json عند البناء.",
+                            style = MaterialTheme.typography.labelSmall,
+                            color = MaterialTheme.colorScheme.error
+                        )
+                    }
+                }
+            },
+            confirmButton = {
+                TextButton(onClick = { showDiagnosticDialog = false }) { Text("إغلاق") }
+            }
+        )
     }
 }
 

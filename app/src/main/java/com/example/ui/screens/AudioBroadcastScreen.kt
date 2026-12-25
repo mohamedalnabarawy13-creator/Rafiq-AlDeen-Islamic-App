@@ -1,5 +1,6 @@
 package com.example.ui.screens
 
+import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -23,15 +24,21 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.CheckCircle
 import androidx.compose.material.icons.rounded.Download
+import androidx.compose.material.icons.rounded.Equalizer
 import androidx.compose.material.icons.rounded.Info
+import androidx.compose.material.icons.rounded.MusicNote
 import androidx.compose.material.icons.rounded.PlayArrow
 import androidx.compose.material.icons.rounded.Radio
 import androidx.compose.material.icons.rounded.RecordVoiceOver
 import androidx.compose.material.icons.rounded.Refresh
 import androidx.compose.material.icons.rounded.Search
+import androidx.compose.material.icons.rounded.Stop
 import androidx.compose.material.icons.rounded.VolumeUp
+import androidx.compose.material3.Button
+import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.FilterChip
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
@@ -39,6 +46,7 @@ import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Slider
 import androidx.compose.material3.Surface
+import androidx.compose.material3.Switch
 import androidx.compose.material3.Tab
 import androidx.compose.material3.TabRow
 import androidx.compose.material3.Text
@@ -58,13 +66,18 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import com.example.data.local.DownloadedRecitationEntity
 import com.example.domain.AudioPlaybackState
+import com.example.domain.QuranMaqamatData
 import com.example.domain.QuranMetadata
 import com.example.domain.RadioStation
 import com.example.domain.ReciterInfo
 import com.example.ui.components.EmptyPlaceholderCard
 import com.example.ui.components.ErrorBanner
 import com.example.ui.components.FullAudioControlsCard
+import com.example.ui.components.GoldenSectionDivider
 import com.example.ui.components.SectionHeaderRow
+import com.example.ui.theme.Emerald950
+import com.example.ui.theme.Gold400
+import com.example.ui.theme.Gold500
 
 @Composable
 fun AudioBroadcastScreen(
@@ -76,10 +89,11 @@ fun AudioBroadcastScreen(
     downloadingKey: String?,
     downloadFeedback: String?,
     audioState: AudioPlaybackState,
-    initialTab: Int = 0,
+    initialTab: Int = 0, // 0 = Reciters, 1 = Live Radio, 2 = Maqamat
     onLoadDirectory: (Boolean) -> Unit,
     onPlaySurah: (ReciterInfo, Int) -> Unit,
     onPlayRadio: (RadioStation) -> Unit,
+    onStopAudio: () -> Unit = {},
     onDownloadSurah: (ReciterInfo, Int) -> Unit,
     onTogglePlay: () -> Unit,
     onSeekTo: (Long) -> Unit,
@@ -89,14 +103,20 @@ fun AudioBroadcastScreen(
     onNext: () -> Unit,
     volume: Float = 1f,
     onVolumeChange: (Float) -> Unit = {},
+    clarityEnabled: Boolean = false,
+    warmthEnabled: Boolean = false,
+    softReverbEnabled: Boolean = false,
+    onUpdateAudioEffects: (clarity: Boolean, warmth: Boolean, softReverb: Boolean) -> Unit = { _, _, _ -> },
     onBack: (() -> Unit)? = null
 ) {
-    var tabIdx by remember(initialTab) { mutableIntStateOf(initialTab.coerceIn(0, 1)) } // 0 = 4-Step Reciters, 1 = Live Radio
+    var tabIdx by remember(initialTab) { mutableIntStateOf(initialTab.coerceIn(0, 2)) }
     var selectedReciterName by remember { mutableStateOf<String?>(null) }
     var selectedReciter by remember { mutableStateOf<ReciterInfo?>(null) }
     var reciterQuery by remember { mutableStateOf("") }
     var surahQuery by remember { mutableStateOf("") }
+    var maqamQuery by remember { mutableStateOf("") }
     var activeRadio by remember { mutableStateOf<RadioStation?>(null) }
+    var showAudioEffects by remember { mutableStateOf(false) }
 
     LaunchedEffect(Unit) { onLoadDirectory(false) }
 
@@ -119,17 +139,27 @@ fun AudioBroadcastScreen(
             .background(MaterialTheme.colorScheme.background)
     ) {
         SectionHeaderRow(
-            titleAr = "البث والاستماع",
-            subtitleAr = "قراء وروايات موثّقة عبر MP3Quran وإذاعة القرآن المباشرة",
+            titleAr = "البث والاستماع والمقامات",
+            subtitleAr = "قراء وروايات موثّقة • ٨ مقامات قرآنية • إذاعة القرآن المباشرة",
             onBack = onBack,
             trailing = {
+                IconButton(
+                    onClick = { showAudioEffects = !showAudioEffects },
+                    modifier = Modifier.testTag("audio_effects_toggle_button")
+                ) {
+                    Icon(
+                        Icons.Rounded.Equalizer,
+                        contentDescription = "إعدادات وتحسينات الصوت",
+                        tint = if (clarityEnabled || warmthEnabled || softReverbEnabled) Gold400 else MaterialTheme.colorScheme.primary
+                    )
+                }
                 IconButton(onClick = { onLoadDirectory(true) }) {
                     Icon(Icons.Rounded.Refresh, contentDescription = "تحديث القائمة")
                 }
             }
         )
 
-        Box(modifier = Modifier.padding(horizontal = 16.dp, vertical = 6.dp)) {
+        Box(modifier = Modifier.padding(horizontal = 16.dp, vertical = 4.dp)) {
             FullAudioControlsCard(
                 state = audioState,
                 onTogglePlay = onTogglePlay,
@@ -140,16 +170,71 @@ fun AudioBroadcastScreen(
                 onNext = onNext
             )
         }
+
+        // Volume & Optional Audio Effects Trigger Row
         Row(
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(horizontal = 20.dp),
+                .padding(horizontal = 18.dp),
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(8.dp)
         ) {
             Icon(Icons.Rounded.VolumeUp, contentDescription = null, modifier = Modifier.size(18.dp), tint = MaterialTheme.colorScheme.primary)
-            Text("الصوت ${(volume * 100).toInt()}%", style = MaterialTheme.typography.labelSmall)
+            Text("${(volume * 100).toInt()}%", style = MaterialTheme.typography.labelSmall)
             Slider(value = volume, onValueChange = onVolumeChange, valueRange = 0f..1f, modifier = Modifier.weight(1f))
+            if (audioState.titleAr.isNotBlank()) {
+                IconButton(onClick = onStopAudio, modifier = Modifier.testTag("audio_stop_button")) {
+                    Icon(Icons.Rounded.Stop, contentDescription = "إيقاف التشغيل", tint = MaterialTheme.colorScheme.error)
+                }
+            }
+        }
+
+        // Optional non-destructive audio enhancement strip
+        AnimatedVisibility(visible = showAudioEffects) {
+            Surface(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 16.dp, vertical = 4.dp)
+                    .border(1.dp, Gold500.copy(alpha = 0.45f), RoundedCornerShape(16.dp)),
+                shape = RoundedCornerShape(16.dp),
+                color = MaterialTheme.colorScheme.surface
+            ) {
+                Column(modifier = Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                    Text(
+                        "تحسينات صوتية اختيارية (دون تشويه التلاوة)",
+                        style = MaterialTheme.typography.titleSmall,
+                        fontWeight = FontWeight.Bold,
+                        color = Gold400
+                    )
+                    Text(
+                        "الأولوية دائمًا لنقاء التسجيل الأصلي — لا تتغيّر سرعة القراءة أو الكلمات أو طبقة صوت القارئ.",
+                        style = MaterialTheme.typography.labelSmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                    AudioEffectSwitchRow(
+                        label = "تحسين وضوح الصوت (EQ خفيف)",
+                        checked = clarityEnabled,
+                        onCheckedChange = { onUpdateAudioEffects(it, warmthEnabled, softReverbEnabled) }
+                    )
+                    AudioEffectSwitchRow(
+                        label = "تحسين جودة ودفء الاستماع",
+                        checked = warmthEnabled,
+                        onCheckedChange = { onUpdateAudioEffects(clarityEnabled, it, softReverbEnabled) }
+                    )
+                    AudioEffectSwitchRow(
+                        label = "صدى صوتي خفيف (قاعة هادئة)",
+                        checked = softReverbEnabled,
+                        onCheckedChange = { onUpdateAudioEffects(clarityEnabled, warmthEnabled, it) }
+                    )
+                    if (!audioState.effectsSupported) {
+                        Text(
+                            "ملاحظة: جهازك الحالي قد لا يدعم معالجة الصوت الإضافية أثناء هذا البث.",
+                            style = MaterialTheme.typography.labelSmall,
+                            color = MaterialTheme.colorScheme.error
+                        )
+                    }
+                }
+            }
         }
 
         if (!downloadFeedback.isNullOrBlank()) {
@@ -157,13 +242,14 @@ fun AudioBroadcastScreen(
                 text = downloadFeedback,
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.primary,
-                modifier = Modifier.padding(horizontal = 16.dp, vertical = 4.dp)
+                modifier = Modifier.padding(horizontal = 16.dp, vertical = 2.dp)
             )
         }
 
         TabRow(selectedTabIndex = tabIdx) {
-            Tab(selected = tabIdx == 0, onClick = { tabIdx = 0 }, text = { Text("القراء والروايات") })
+            Tab(selected = tabIdx == 0, onClick = { tabIdx = 0 }, text = { Text("القراء") })
             Tab(selected = tabIdx == 1, onClick = { tabIdx = 1 }, text = { Text("الإذاعة المباشرة") })
+            Tab(selected = tabIdx == 2, onClick = { tabIdx = 2 }, text = { Text("المقامات (٨)") })
         }
 
         if (loading && reciters.isEmpty() && radios.isEmpty()) {
@@ -178,8 +264,8 @@ fun AudioBroadcastScreen(
         }
 
         when (tabIdx) {
+            // TAB 0: 4-Step Reciter -> Riwayah -> Surah -> Recording Type
             0 -> {
-                // 4-step breadcrumb indicator: 1. القارئ -> 2. الرواية -> 3. السورة -> 4. نوع التسجيل / المقام
                 val stepIndex = when {
                     selectedReciterName == null -> 1
                     selectedReciter == null -> 2
@@ -210,12 +296,11 @@ fun AudioBroadcastScreen(
                 }
 
                 when {
-                    // STEP 1: Pick Reciter
                     selectedReciterName == null -> {
                         OutlinedTextField(
                             value = reciterQuery,
                             onValueChange = { reciterQuery = it },
-                            label = { Text("ابحث عن قارئ") },
+                            label = { Text("ابحث عن قارئ (مثال: المنشاوي)") },
                             leadingIcon = { Icon(Icons.Rounded.Search, contentDescription = null) },
                             singleLine = true,
                             shape = RoundedCornerShape(14.dp),
@@ -248,11 +333,7 @@ fun AudioBroadcastScreen(
                                         .border(1.dp, MaterialTheme.colorScheme.outlineVariant, RoundedCornerShape(16.dp))
                                         .clickable {
                                             selectedReciterName = name
-                                            if (variants.size == 1) {
-                                                selectedReciter = variants.first()
-                                            } else {
-                                                selectedReciter = null
-                                            }
+                                            selectedReciter = if (variants.size == 1) variants.first() else null
                                         },
                                     color = MaterialTheme.colorScheme.surface
                                 ) {
@@ -284,7 +365,6 @@ fun AudioBroadcastScreen(
                         }
                     }
 
-                    // STEP 2: Pick Riwayah
                     selectedReciter == null -> {
                         LazyColumn(
                             contentPadding = PaddingValues(16.dp),
@@ -320,7 +400,6 @@ fun AudioBroadcastScreen(
                         }
                     }
 
-                    // STEP 3 & 4: Pick Surah + Honest Recording Type / Maqam Notice
                     else -> {
                         val activeReciter = selectedReciter!!
                         val filteredSurahs = remember(activeReciter, surahQuery) {
@@ -359,7 +438,6 @@ fun AudioBroadcastScreen(
                                 }
                             }
 
-                            // Step 4 honest note on Recording Type / Maqam
                             Surface(
                                 modifier = Modifier
                                     .fillMaxWidth()
@@ -374,7 +452,7 @@ fun AudioBroadcastScreen(
                                 ) {
                                     Icon(Icons.Rounded.Info, contentDescription = null, modifier = Modifier.size(18.dp), tint = MaterialTheme.colorScheme.primary)
                                     Text(
-                                        "الخطوة ٤ (نوع التسجيل / المقام): الرواية المعروضة (${activeReciter.riwayahAr}) قادمة رسميًا من MP3Quran v3. لا يوفر المصدر الرسمي تصنيف مقام موسيقي (بياتي/صبا/نهاوند) لكل سورة، لذلك لا نختلق وسوم مقامات غير موثقة.",
+                                        "تعرّف على المقامات الثمانية من تبويب «المقامات (٨)». هنا تُعرض رواية MP3Quran الرسمية دون اختلاق وسم مقام لكل ملف سورة.",
                                         style = MaterialTheme.typography.labelSmall,
                                         color = MaterialTheme.colorScheme.onSurfaceVariant
                                     )
@@ -443,9 +521,10 @@ fun AudioBroadcastScreen(
             }
 
             // TAB 1: Dedicated Live Radio Screen
-            else -> {
+            1 -> {
                 val isLiveActive = audioState.isLiveStream
                 val liveStatusLabel = when {
+                    isLiveActive && audioState.reconnecting -> "جارٍ إعادة الاتصال بالبث المباشر..."
                     isLiveActive && audioState.isBuffering -> "جارٍ الاتصال بالبث المباشر..."
                     isLiveActive && audioState.isPlaying -> "متصل الآن • بث مباشر"
                     isLiveActive && !audioState.errorMessageAr.isNullOrBlank() -> "تعذّر الاتصال بالإذاعة حاليًا"
@@ -454,7 +533,7 @@ fun AudioBroadcastScreen(
                 }
                 val liveStatusColor = when {
                     isLiveActive && audioState.isPlaying -> Color(0xFF1F9D68)
-                    isLiveActive && audioState.isBuffering -> MaterialTheme.colorScheme.primary
+                    isLiveActive && audioState.isBuffering -> Gold400
                     isLiveActive && !audioState.errorMessageAr.isNullOrBlank() -> MaterialTheme.colorScheme.error
                     else -> MaterialTheme.colorScheme.onSurfaceVariant
                 }
@@ -467,7 +546,9 @@ fun AudioBroadcastScreen(
                         Surface(
                             shape = RoundedCornerShape(18.dp),
                             color = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.48f),
-                            modifier = Modifier.fillMaxWidth()
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .border(1.dp, Gold500.copy(alpha = 0.35f), RoundedCornerShape(18.dp))
                         ) {
                             Column(modifier = Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                                 Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -488,13 +569,22 @@ fun AudioBroadcastScreen(
                                     text = if (isLiveActive && audioState.titleAr.isNotBlank()) {
                                         "المحطة النشطة: ${audioState.titleAr}"
                                     } else {
-                                        "بث إذاعي إسلامي مباشر من مصادر MP3Quran الرسمية (يتطلب اتصالًا مستمرًا بالإنترنت)."
+                                        "بث إذاعي إسلامي مباشر من مصادر MP3Quran الرسمية (إذاعة القرآن الكريم المصرية من القاهرة في المقدمة مع إعادة اتصال تلقائية عند الانقطاع المؤقت)."
                                     },
                                     style = MaterialTheme.typography.bodySmall
                                 )
-                                if (isLiveActive && !audioState.errorMessageAr.isNullOrBlank() && activeRadio != null) {
-                                    OutlinedButton(onClick = { onPlayRadio(activeRadio!!) }) {
-                                        Text("إعادة محاولة البث")
+                                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                    if (isLiveActive && audioState.isPlaying) {
+                                        OutlinedButton(onClick = onStopAudio) {
+                                            Icon(Icons.Rounded.Stop, contentDescription = null, modifier = Modifier.size(18.dp))
+                                            Spacer(Modifier.width(4.dp))
+                                            Text("إيقاف البث")
+                                        }
+                                    }
+                                    if (isLiveActive && !audioState.errorMessageAr.isNullOrBlank() && activeRadio != null) {
+                                        Button(onClick = { onPlayRadio(activeRadio!!) }) {
+                                            Text("إعادة محاولة البث")
+                                        }
                                     }
                                 }
                             }
@@ -513,13 +603,18 @@ fun AudioBroadcastScreen(
                     }
                     items(radios, key = { it.id }) { st ->
                         val isCurrent = audioState.isLiveStream && audioState.titleAr == st.nameAr
+                        val isEgyptCairo = st.nameAr.contains("القاهرة") || st.nameAr.contains("مصر")
                         Surface(
                             modifier = Modifier
                                 .fillMaxWidth()
                                 .clip(RoundedCornerShape(16.dp))
                                 .border(
-                                    if (isCurrent) 1.5.dp else 1.dp,
-                                    if (isCurrent) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.outlineVariant,
+                                    if (isCurrent || isEgyptCairo) 1.4.dp else 1.dp,
+                                    when {
+                                        isCurrent -> MaterialTheme.colorScheme.primary
+                                        isEgyptCairo -> Gold500.copy(alpha = 0.65f)
+                                        else -> MaterialTheme.colorScheme.outlineVariant
+                                    },
                                     RoundedCornerShape(16.dp)
                                 )
                                 .clickable {
@@ -533,22 +628,226 @@ fun AudioBroadcastScreen(
                                 modifier = Modifier.padding(14.dp),
                                 verticalAlignment = Alignment.CenterVertically
                             ) {
-                                Icon(Icons.Rounded.Radio, contentDescription = null, tint = MaterialTheme.colorScheme.primary)
+                                Icon(Icons.Rounded.Radio, contentDescription = null, tint = if (isEgyptCairo) Gold400 else MaterialTheme.colorScheme.primary)
                                 Spacer(Modifier.width(12.dp))
                                 Column(modifier = Modifier.weight(1f)) {
-                                    Text(st.nameAr, style = MaterialTheme.typography.titleMedium, fontWeight = if (isCurrent) FontWeight.Bold else FontWeight.Medium)
+                                    Text(st.nameAr, style = MaterialTheme.typography.titleMedium, fontWeight = if (isCurrent || isEgyptCairo) FontWeight.Bold else FontWeight.Medium)
                                     Text(
-                                        if (isCurrent && audioState.isPlaying) "يُبث الآن مباشرة" else "بث مباشر رسمي — MP3Quran",
+                                        when {
+                                            isCurrent && audioState.isPlaying -> "يُبث الآن مباشرة"
+                                            isEgyptCairo -> "بث مصري مباشر رسمي • MP3Quran"
+                                            else -> "بث مباشر رسمي — MP3Quran"
+                                        },
                                         style = MaterialTheme.typography.labelSmall,
                                         color = if (isCurrent) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant
                                     )
                                 }
-                                Icon(Icons.Rounded.PlayArrow, contentDescription = "تشغيل البث")
+                                Icon(if (isCurrent && audioState.isPlaying) Icons.Rounded.Stop else Icons.Rounded.PlayArrow, contentDescription = "تشغيل أو إيقاف البث")
                             }
                         }
                     }
                 }
             }
+
+            // TAB 2: 8 Classic Quranic Maqamat with Sheikh Al-Minshawi spotlight
+            else -> {
+                val filteredMaqamat = remember(maqamQuery) { QuranMaqamatData.filterMaqamat(maqamQuery) }
+                val minshawiReciter = remember(reciters) {
+                    reciters.firstOrNull { it.nameAr.contains("المنشاوي") }
+                }
+
+                Column(modifier = Modifier.fillMaxSize()) {
+                    OutlinedTextField(
+                        value = maqamQuery,
+                        onValueChange = { maqamQuery = it },
+                        label = { Text("ابحث عن مقام أو قارئ (مثال: النهاوند أو المنشاوي)") },
+                        leadingIcon = { Icon(Icons.Rounded.Search, contentDescription = null) },
+                        singleLine = true,
+                        shape = RoundedCornerShape(14.dp),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = 16.dp, vertical = 8.dp)
+                            .testTag("maqam_search_input")
+                    )
+
+                    LazyColumn(
+                        contentPadding = PaddingValues(horizontal = 16.dp, vertical = 8.dp),
+                        verticalArrangement = Arrangement.spacedBy(12.dp)
+                    ) {
+                        // Honesty notice banner
+                        item {
+                            Surface(
+                                shape = RoundedCornerShape(14.dp),
+                                color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.55f),
+                                modifier = Modifier.fillMaxWidth()
+                            ) {
+                                Row(
+                                    modifier = Modifier.padding(12.dp),
+                                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                    verticalAlignment = Alignment.Top
+                                ) {
+                                    Icon(Icons.Rounded.Info, contentDescription = null, tint = Gold400, modifier = Modifier.size(18.dp))
+                                    Text(
+                                        QuranMaqamatData.HONESTY_NOTE_AR,
+                                        style = MaterialTheme.typography.labelSmall,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                                    )
+                                }
+                            }
+                        }
+
+                        // Special Sheikh Muhammad Siddiq Al-Minshawi (Nahawand heritage) spotlight card
+                        if (maqamQuery.isBlank() || maqamQuery.contains("المنشاوي") || maqamQuery.contains("نهاوند") || maqamQuery.contains("النهاوند")) {
+                            item {
+                                Surface(
+                                    shape = RoundedCornerShape(20.dp),
+                                    color = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.65f),
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .border(1.5.dp, Gold500, RoundedCornerShape(20.dp))
+                                ) {
+                                    Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                                        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                            Icon(Icons.Rounded.MusicNote, contentDescription = null, tint = Gold400)
+                                            Text(
+                                                "ركن الشيخ محمد صديق المنشاوي والطابع النهاوندي",
+                                                style = MaterialTheme.typography.titleMedium,
+                                                fontWeight = FontWeight.Bold,
+                                                color = Gold400
+                                            )
+                                        }
+                                        Text(
+                                            "يحتل الشيخ المنشاوي رحمه الله مكانة خاصة في قلوب محبي التلاوة الخاشعة، ولا سيما في الأداء الهادئ الشجيّ القريب من النهاوند والصبا والبيات. استمع مباشرة إلى تسجيلاته الرسمية من MP3Quran:",
+                                            style = MaterialTheme.typography.bodySmall
+                                        )
+                                        if (minshawiReciter != null) {
+                                            LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                                items(listOf(12, 19, 39, 55, 93)) { sNum ->
+                                                    val s = QuranMetadata.surahByNumber(sNum)
+                                                    Button(
+                                                        onClick = { onPlaySurah(minshawiReciter, sNum) },
+                                                        colors = ButtonDefaults.buttonColors(containerColor = Gold500, contentColor = Emerald950),
+                                                        shape = RoundedCornerShape(12.dp)
+                                                    ) {
+                                                        Icon(Icons.Rounded.PlayArrow, contentDescription = null, modifier = Modifier.size(16.dp))
+                                                        Spacer(Modifier.width(4.dp))
+                                                        Text(s.nameAr, style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.Bold)
+                                                    }
+                                                }
+                                            }
+                                            Text(
+                                                "ملحوظة: هذه روابط السور الكاملة الرسمية للشيخ المنشاوي (${minshawiReciter.riwayahAr}) وليست مقاطع مقصوصة لمقام بعينه.",
+                                                style = MaterialTheme.typography.labelSmall,
+                                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                                            )
+                                        } else {
+                                            OutlinedButton(onClick = { onLoadDirectory(true) }) {
+                                                Text("جلب تسجيلات الشيخ المنشاوي (يتطلب إنترنت)")
+                                            }
+                                        }
+                                    }
+                                }
+                            }
+                        }
+
+                        items(filteredMaqamat, key = { it.id }) { maqam ->
+                            Surface(
+                                shape = RoundedCornerShape(18.dp),
+                                color = MaterialTheme.colorScheme.surface,
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .border(1.dp, Gold500.copy(alpha = 0.35f), RoundedCornerShape(18.dp))
+                                    .testTag("maqam_card_${maqam.id}")
+                            ) {
+                                Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                                    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                                        Box(
+                                            modifier = Modifier
+                                                .size(36.dp)
+                                                .clip(CircleShape)
+                                                .background(Gold500.copy(alpha = 0.16f))
+                                                .border(1.dp, Gold500.copy(alpha = 0.6f), CircleShape),
+                                            contentAlignment = Alignment.Center
+                                        ) {
+                                            Text(
+                                                QuranMetadata.toArabicDigits(maqam.order),
+                                                fontWeight = FontWeight.Bold,
+                                                color = Gold400
+                                            )
+                                        }
+                                        Column(modifier = Modifier.weight(1f)) {
+                                            Text(maqam.nameAr, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
+                                            Text(maqam.subtitleAr, style = MaterialTheme.typography.labelSmall, color = Gold400)
+                                        }
+                                    }
+
+                                    GoldenSectionDivider(color = Gold500.copy(alpha = 0.45f))
+
+                                    Text("الإحساس الصوتي: ${maqam.moodAr}", style = MaterialTheme.typography.bodySmall)
+                                    Text("الاستخدام القرآني المعتاد: ${maqam.quranicUseAr}", style = MaterialTheme.typography.bodySmall)
+                                    Text(maqam.technicalNoteAr, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+
+                                    HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f))
+                                    Text("أبرز القراء المعروفين بإجادته عمومًا:", style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.primary)
+
+                                    maqam.famousReciters.forEach { hl ->
+                                        val matchedReciter = reciters.firstOrNull { it.nameAr.contains(hl.reciterKeyword) }
+                                        Row(
+                                            modifier = Modifier
+                                                .fillMaxWidth()
+                                                .clip(RoundedCornerShape(12.dp))
+                                                .background(
+                                                    if (hl.isMinshawiFeatured) Gold500.copy(alpha = 0.10f)
+                                                    else MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.35f)
+                                                )
+                                                .padding(horizontal = 10.dp, vertical = 8.dp),
+                                            verticalAlignment = Alignment.CenterVertically,
+                                            horizontalArrangement = Arrangement.spacedBy(8.dp)
+                                        ) {
+                                            Column(modifier = Modifier.weight(1f)) {
+                                                Text(
+                                                    hl.displayNameAr,
+                                                    style = MaterialTheme.typography.labelLarge,
+                                                    fontWeight = if (hl.isMinshawiFeatured) FontWeight.Bold else FontWeight.Medium,
+                                                    color = if (hl.isMinshawiFeatured) Gold400 else MaterialTheme.colorScheme.onSurface
+                                                )
+                                                Text(hl.noteAr, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                                            }
+                                            if (matchedReciter != null) {
+                                                IconButton(onClick = {
+                                                    val sNum = maqam.suggestedSurahNumbers.firstOrNull { it in matchedReciter.availableSurahs }
+                                                        ?: matchedReciter.availableSurahs.firstOrNull() ?: 1
+                                                    onPlaySurah(matchedReciter, sNum)
+                                                }) {
+                                                    Icon(Icons.Rounded.PlayArrow, contentDescription = "الاستماع لقراءة ${hl.displayNameAr}", tint = Gold400)
+                                                }
+                                            }
+                                        }
+                                    }
+                                }
+                            }
+                        }
+
+                        item { Spacer(Modifier.height(14.dp)) }
+                    }
+                }
+            }
         }
+    }
+}
+
+@Composable
+private fun AudioEffectSwitchRow(
+    label: String,
+    checked: Boolean,
+    onCheckedChange: (Boolean) -> Unit
+) {
+    Row(
+        modifier = Modifier.fillMaxWidth(),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.SpaceBetween
+    ) {
+        Text(label, style = MaterialTheme.typography.bodySmall, modifier = Modifier.weight(1f))
+        Switch(checked = checked, onCheckedChange = onCheckedChange)
     }
 }

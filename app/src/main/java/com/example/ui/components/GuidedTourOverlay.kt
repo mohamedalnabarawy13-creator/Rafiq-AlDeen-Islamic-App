@@ -1,10 +1,17 @@
 package com.example.ui.components
 
 import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.core.RepeatMode
+import androidx.compose.animation.core.animateFloat
+import androidx.compose.animation.core.infiniteRepeatable
+import androidx.compose.animation.core.rememberInfiniteTransition
+import androidx.compose.animation.core.tween
+import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
@@ -13,10 +20,10 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.navigationBarsPadding
+import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
-import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.CircleShape
@@ -42,20 +49,31 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Rect
+import androidx.compose.ui.graphics.BlendMode
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.CompositingStrategy
+import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
 import com.example.domain.AppSection
 import com.example.domain.QuranMetadata
 import com.example.ui.theme.Emerald950
 import com.example.ui.theme.Gold400
 import com.example.ui.theme.Gold500
+import kotlin.math.max
+import kotlin.math.roundToInt
 
 data class GuidedTourStep(
     val number: Int,
@@ -64,6 +82,7 @@ data class GuidedTourStep(
     val tipAr: String,
     val icon: ImageVector,
     val targetSection: AppSection,
+    val targetKey: String,
     val openSurahStories: Boolean = false
 )
 
@@ -71,75 +90,84 @@ val rafeeqGuidedTourSteps: List<GuidedTourStep> = listOf(
     GuidedTourStep(
         number = 1,
         titleAr = "الرئيسية",
-        descriptionAr = "لوحة يومك الهادئة: تضم الصلاة القادمة، وورد القرآن، وبطاقة «معلومة اليوم» و«حديث اليوم»، واختصارات سريعة للبث المباشر وقصص السور.",
-        tipAr = "استخدم زر البحث الشامل بالأعلى للوصول الفوري لأي باب أو حديث أو دعاء أو سورة.",
+        descriptionAr = "من هنا تلاقي كل الأقسام الـ ١٥ منظّمة قدّامك، ومعاها الصلاة القادمة وآية وذكر ومعلومة اليوم.",
+        tipAr = "اضغط على أي قسم أو استخدم زر البحث الشامل بالأعلى للوصول السريع.",
         icon = Icons.Rounded.Home,
-        targetSection = AppSection.HOME
+        targetSection = AppSection.HOME,
+        targetKey = "tab_home"
     ),
     GuidedTourStep(
         number = 2,
-        titleAr = "القرآن الكريم (المصحف الشريف)",
-        descriptionAr = "تصفح ٦٠٤ صفحات بتصميم هادئ مريح للعين (ليلي أسود، دافئ، أبيض) مع السحب الأفقي وتكبير الخط والفهرس والختمة.",
-        tipAr = "اضغط على أي آية لعرض التفاسير المقارنة (الميسّر، الجلالين، القرطبي، البغوي) دون تشويش.",
+        titleAr = "القرآن الكريم",
+        descriptionAr = "من هنا تقدر تقرأ القرآن الكريم وتتصفح المصحف صفحة صفحة بالرسم العثماني على خلفية سوداء هادئة وإطار ذهبي.",
+        tipAr = "اسحب يمين وشمال لتقليب الصفحات، واضغط على أي آية للتفسير المقارن، أو كبّر الخط بإصبعين.",
         icon = Icons.Rounded.MenuBook,
-        targetSection = AppSection.QURAN
+        targetSection = AppSection.QURAN,
+        targetKey = "tab_quran"
     ),
     GuidedTourStep(
         number = 3,
-        titleAr = "قصص سور القرآن (١١٤ سورة)",
-        descriptionAr = "مكتبة متكاملة توضّح سياق نزول كل سورة ومقاصدها ودروسها العملية مع فصل أمين بين سبب النزول الثابت والمختلف فيه والسياق العام.",
-        tipAr = "يمكنك الاستماع إلى القصة بنطق صوتي اصطناعي (موضّح صراحة) مع التحكم في السرعة.",
+        titleAr = "قصص سور القرآن",
+        descriptionAr = "هنا تلاقي مقاصد السور الـ ١١٤ وقصصها وسياق نزولها بأمانة علمية واضحة.",
+        tipAr = "تقدر تسمع شرح السورة بصوت التطبيق أو تفتح السورة مباشرة في المصحف.",
         icon = Icons.Rounded.AutoStories,
         targetSection = AppSection.QURAN,
+        targetKey = "tab_quran",
         openSurahStories = true
     ),
     GuidedTourStep(
         number = 4,
         titleAr = "الأذكار والدعاء والسبحة",
-        descriptionAr = "أذكار الصباح والمساء، والسبحة الإلكترونية، ومكتبة دعاء من ١٦ بابًا تفصل بدقة بين الدعاء المأثور الموثق والدعاء العام.",
-        tipAr = "من تبويب «حسب حاجتك» اكتب شعورك بالعامية أو الفصحى واضغط «عرض المزيد من الأدعية».",
+        descriptionAr = "من هنا تقدر تقرأ أذكار الصباح والمساء والأدعية المأثورة وتسبّح بالسبحة الإلكترونية.",
+        tipAr = "من تبويب «حسب حاجتك» اكتب اللي شاغل بالك وهيظهرلك أدعية مناسبة بإذن الله.",
         icon = Icons.Rounded.VolunteerActivism,
-        targetSection = AppSection.ADHKAR
+        targetSection = AppSection.ADHKAR,
+        targetKey = "tab_adhkar"
     ),
     GuidedTourStep(
         number = 5,
         titleAr = "اسأل الشيخ",
-        descriptionAr = "مساعد إسلامي ذكي يبحث أولًا داخل مراجع التطبيق المحلية ثم ينظم جوابه بالأدلة والخلاف الفقهي المعتبر والمصادر.",
-        tipAr = "يتطلب إنترنت وApp Check؛ احفظ الإجابات المهمة أو شاركها أو كبّر الخط من الأعلى.",
+        descriptionAr = "من هنا تقدر تسأل الشيخ في أي مسألة دينية وتكمل الحوار معاه بشكل طبيعي مع الأدلة والمصادر.",
+        tipAr = "الخدمة تحتاج إنترنت ومؤمّنة بـ Firebase App Check؛ وفي الأعلى زر لعرض حالة الاتصال.",
         icon = Icons.Rounded.AutoAwesome,
-        targetSection = AppSection.ASK_SHEIKH
+        targetSection = AppSection.ASK_SHEIKH,
+        targetKey = "tab_ask_sheikh"
     ),
     GuidedTourStep(
         number = 6,
-        titleAr = "البث والاستماع والإذاعة المباشرة",
-        descriptionAr = "استمع لتلاوات موثّقة باختيار متدرّج (القارئ ← الرواية ← السورة ← نوع التسجيل) مع تنزيل السور للاستماع دون إنترنت.",
-        tipAr = "افتح تبويب «الإذاعة المباشرة» للبث الحي عبر الإنترنت مع مؤشر حالة الاتصال.",
+        titleAr = "البث والإذاعة والمقامات",
+        descriptionAr = "من قسم الأقسام أو اختصار الإذاعة تقدر تشغّل إذاعة القرآن الكريم من القاهرة وتسمع القراء وتتعرف على المقامات الـ ٨.",
+        tipAr = "في المشغل هتلاقي تحسينات صوتية اختيارية (الوضوح، الدفء، الصدى الخفيف) مغلقة افتراضيًا.",
         icon = Icons.Rounded.Radio,
-        targetSection = AppSection.BROADCAST
+        targetSection = AppSection.BROADCAST,
+        targetKey = "tab_sections_hub"
     ),
     GuidedTourStep(
         number = 7,
         titleAr = "مواقيت الصلاة والقبلة",
-        descriptionAr = "مواقيت الهيئة المصرية العامة للمساحة حسب مدينتك المختارة يدويًا دون GPS، مع منبّه مستقل لكل صلاة.",
-        tipAr = "بوصلة القبلة تصحح الانحراف المغناطيسي تلقائيًا وتنبهك عند حاجة المستشعر للمعايرة.",
+        descriptionAr = "تقدر تتابع مواقيت الصلاة المصرية من غير GPS، وتحدد وضع كل صلاة لوحده (أذان أو إشعار أو صامت).",
+        tipAr = "بوصلة القبلة بتصحح الاتجاه وتنبهك لو احتاجت معايرة خفيفة.",
         icon = Icons.Rounded.CompassCalibration,
-        targetSection = AppSection.PRAYER_QIBLA
+        targetSection = AppSection.PRAYER_QIBLA,
+        targetKey = "tab_sections_hub"
     ),
     GuidedTourStep(
         number = 8,
         titleAr = "الأقسام والموسوعة والمكتبة",
-        descriptionAr = "يجمع هذا الباب الأحاديث (١٦ بابًا)، الموسوعة الإسلامية (٢٥ مجالًا)، تصحيح المفاهيم، القصص والسيرة، والمكتبة الإسلامية.",
-        tipAr = "استفد من بطاقات المشاركة والقراءة دون إنترنت في أي وقت.",
+        descriptionAr = "من هنا توصل للأحاديث النبوية والموسوعة الإسلامية وتصحيح المفاهيم والمكتبة الإسلامية.",
+        tipAr = "ملاحظة: قسم «قصص وسيرة» مغلق مؤقتًا لمراجعة المحتوى وترتيبه.",
         icon = Icons.Rounded.LibraryBooks,
-        targetSection = AppSection.ENCYCLOPEDIA
+        targetSection = AppSection.ENCYCLOPEDIA,
+        targetKey = "tab_sections_hub"
     ),
     GuidedTourStep(
         number = 9,
-        titleAr = "إعداداتي والخصوصية والتنزيلات",
-        descriptionAr = "عدّل اسمك ومدينتك والمظهر والتنبيهات الـ ١١ ومدير التخزين والمفضلة. جميع بياناتك تبقى محليًا على هاتفك دون حساب أو GPS.",
-        tipAr = "يمكنك إعادة تشغيل هذه الجولة في أي وقت من خيار «إعادة شرح التطبيق» في الإعدادات.",
+        titleAr = "إعداداتي",
+        descriptionAr = "من هنا تعدّل اسمك ومدينتك وحجم خط المصحف وإعدادات الصوت والتنبيهات.",
+        tipAr = "تقدر تعيد الجولة الإرشادية دي في أي وقت من الإعدادات.",
         icon = Icons.Rounded.Settings,
-        targetSection = AppSection.SETTINGS
+        targetSection = AppSection.SETTINGS,
+        targetKey = "tab_sections_hub"
     )
 )
 
@@ -153,11 +181,11 @@ fun WelcomeOverviewScreen(
     onSkipToHome: () -> Unit
 ) {
     val overviewItems = listOf(
-        Triple(Icons.Rounded.MenuBook, "القرآن الكريم (٦٠٤ صفحات)", "مصحف مريح بثلاث خلفيات وتفسير مقارن مع خطط الختمة."),
+        Triple(Icons.Rounded.MenuBook, "القرآن الكريم (٦٠٤ صفحات)", "مصحف أسود وذهبي مريح للعين وتقليب أفقي وتفسير مقارن."),
         Triple(Icons.Rounded.AutoStories, "قصص السور (١١٤ سورة)", "سياق ومقاصد كل سورة بأمانة علمية وقراءة واستماع."),
-        Triple(Icons.Rounded.AutoAwesome, "اسأل الشيخ", "إجابات منظمة بالأدلة والخلاف المعتبر بالاعتماد على المراجع المحلية."),
+        Triple(Icons.Rounded.AutoAwesome, "اسأل الشيخ", "حوار إسلامي منظّم بالأدلة والمصادر والخلاف الفقهي المعتبر."),
         Triple(Icons.Rounded.VolunteerActivism, "الأذكار والدعاء والسبحة", "١٦ بابًا للأدعية المأثورة والعامة ومقترحات حسب حاجتك."),
-        Triple(Icons.Rounded.Radio, "الإذاعة المباشرة والقراء", "بث حي وتلاوات موثّقة بالرواية مع التحميل دون إنترنت."),
+        Triple(Icons.Rounded.Radio, "الإذاعة المباشرة والمقامات", "إذاعة القرآن الكريم من القاهرة والقراء والمقامات الـ ٨."),
         Triple(Icons.Rounded.CompassCalibration, "المواقيت والقبلة والأذان", "توقيت مصري دقيق بلا GPS ومنبّه مستقل لكل صلاة.")
     )
 
@@ -175,10 +203,11 @@ fun WelcomeOverviewScreen(
                     .size(56.dp)
                     .clip(CircleShape)
                     .background(MaterialTheme.colorScheme.primaryContainer)
+                    .border(1.2.dp, Gold400.copy(alpha = 0.6f), CircleShape)
                     .align(Alignment.CenterHorizontally),
                 contentAlignment = Alignment.Center
             ) {
-                Icon(Icons.Rounded.Explore, contentDescription = null, tint = MaterialTheme.colorScheme.primary, modifier = Modifier.size(30.dp))
+                Icon(Icons.Rounded.Explore, contentDescription = null, tint = Gold400, modifier = Modifier.size(30.dp))
             }
             Spacer(Modifier.height(12.dp))
             Text(
@@ -209,14 +238,14 @@ fun WelcomeOverviewScreen(
                         color = MaterialTheme.colorScheme.surface,
                         modifier = Modifier
                             .fillMaxWidth()
-                            .border(1.dp, MaterialTheme.colorScheme.outlineVariant, RoundedCornerShape(16.dp))
+                            .border(1.dp, Gold500.copy(alpha = 0.3f), RoundedCornerShape(16.dp))
                     ) {
                         Row(
                             modifier = Modifier.padding(14.dp),
                             verticalAlignment = Alignment.CenterVertically,
                             horizontalArrangement = Arrangement.spacedBy(12.dp)
                         ) {
-                            Icon(icon, contentDescription = null, tint = MaterialTheme.colorScheme.primary, modifier = Modifier.size(26.dp))
+                            Icon(icon, contentDescription = null, tint = Gold400, modifier = Modifier.size(26.dp))
                             Column(modifier = Modifier.weight(1f)) {
                                 Text(title, style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Bold)
                                 Text(desc, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
@@ -229,10 +258,11 @@ fun WelcomeOverviewScreen(
             Spacer(Modifier.height(14.dp))
             Button(
                 onClick = onStartTour,
+                colors = ButtonDefaults.buttonColors(containerColor = Gold500, contentColor = Emerald950),
                 modifier = Modifier.fillMaxWidth().height(52.dp).testTag("welcome_start_tour_button"),
                 shape = RoundedCornerShape(14.dp)
             ) {
-                Text("بدء الجولة الإرشادية (٩ خطوات)", style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Bold)
+                Text("بدء الجولة التفاعلية (٩ خطوات)", style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Bold)
             }
             Spacer(Modifier.height(6.dp))
             TextButton(
@@ -246,11 +276,15 @@ fun WelcomeOverviewScreen(
 }
 
 /**
- * Interactive 9-step Guided Tour overlay anchored cleanly near the bottom so the navigated screen remains visible above.
+ * Real Spotlight Interactive Guided Tour overlay.
+ * Punches a transparent circular cutout over the actual target UI control (using onGloballyPositioned rects)
+ * with a pulsing antique-gold ring and positions the concise Egyptian-Arabic tooltip above or below it
+ * without covering the highlighted control.
  */
 @Composable
 fun GuidedTourOverlay(
     stepIndex: Int,
+    targetRects: Map<String, Rect>,
     onNext: () -> Unit,
     onPrev: () -> Unit,
     onSkip: () -> Unit
@@ -260,25 +294,105 @@ fun GuidedTourOverlay(
     val step = rafeeqGuidedTourSteps[safeIndex]
     val progress = (safeIndex + 1).toFloat() / total.toFloat()
 
-    Box(
+    val infiniteTransition = rememberInfiniteTransition(label = "spotlight_pulse")
+    val pulseScale by infiniteTransition.animateFloat(
+        initialValue = 1.0f,
+        targetValue = 1.12f,
+        animationSpec = infiniteRepeatable(
+            animation = tween(durationMillis = 900),
+            repeatMode = RepeatMode.Reverse
+        ),
+        label = "pulse_scale"
+    )
+
+    val density = LocalDensity.current
+    val targetRect = targetRects[step.targetKey]
+
+    BoxWithConstraints(
         modifier = Modifier
             .fillMaxSize()
-            .background(Color.Black.copy(alpha = 0.42f))
-            .navigationBarsPadding(),
-        contentAlignment = Alignment.BottomCenter
+            .testTag("guided_tour_overlay")
     ) {
+        val containerHeightPx = with(density) { maxHeight.toPx() }
+        val holePaddingPx = with(density) { 12.dp.toPx() }
+        val minHoleRadiusPx = with(density) { 36.dp.toPx() }
+        val maxHoleRadiusPx = with(density) { 58.dp.toPx() }
+
+        val holeCenter: Offset? = targetRect?.center
+        val holeRadius: Float = if (targetRect != null) {
+            (max(targetRect.width, targetRect.height) / 2f + holePaddingPx)
+                .coerceIn(minHoleRadiusPx, maxHoleRadiusPx)
+        } else 0f
+
+        // Real dark scrim with circular transparent cutout + animated gold ring
+        Canvas(
+            modifier = Modifier
+                .fillMaxSize()
+                .graphicsLayer(compositingStrategy = CompositingStrategy.Offscreen)
+        ) {
+            drawRect(color = Color.Black.copy(alpha = 0.72f))
+            if (holeCenter != null && holeRadius > 0f) {
+                drawCircle(
+                    color = Color.Transparent,
+                    radius = holeRadius,
+                    center = holeCenter,
+                    blendMode = BlendMode.Clear
+                )
+                drawCircle(
+                    color = Gold400.copy(alpha = 0.95f),
+                    radius = holeRadius,
+                    center = holeCenter,
+                    style = Stroke(width = 3.dp.toPx())
+                )
+                drawCircle(
+                    color = Gold500.copy(alpha = 0.35f),
+                    radius = holeRadius * pulseScale,
+                    center = holeCenter,
+                    style = Stroke(width = 2.dp.toPx())
+                )
+            }
+        }
+
+        // Smart tooltip positioning: above the spotlight if target is in the lower half, else below it
+        val placeAbove = holeCenter != null && holeCenter.y > containerHeightPx * 0.52f
+        val gapPx = with(density) { 18.dp.toPx() }
+        val tooltipModifier = when {
+            holeCenter != null && placeAbove -> {
+                Modifier
+                    .align(Alignment.BottomCenter)
+                    .padding(horizontal = 16.dp)
+                    .padding(bottom = with(density) {
+                        ((containerHeightPx - holeCenter.y + holeRadius + gapPx).coerceAtLeast(16f)).toDp()
+                    })
+            }
+            holeCenter != null && !placeAbove -> {
+                Modifier
+                    .align(Alignment.TopCenter)
+                    .padding(horizontal = 16.dp)
+                    .offset {
+                        IntOffset(0, (holeCenter.y + holeRadius + gapPx).roundToInt())
+                    }
+            }
+            else -> {
+                Modifier
+                    .align(Alignment.BottomCenter)
+                    .navigationBarsPadding()
+                    .padding(16.dp)
+            }
+        }
+
         Surface(
-            shape = RoundedCornerShape(topStart = 24.dp, topEnd = 24.dp),
+            shape = RoundedCornerShape(22.dp),
             color = MaterialTheme.colorScheme.surface,
             shadowElevation = 12.dp,
-            modifier = Modifier
+            modifier = tooltipModifier
                 .fillMaxWidth()
-                .border(1.dp, Gold500.copy(alpha = 0.55f), RoundedCornerShape(topStart = 24.dp, topEnd = 24.dp))
+                .border(1.3.dp, Gold400.copy(alpha = 0.78f), RoundedCornerShape(22.dp))
                 .testTag("guided_tour_card")
         ) {
             Column(
-                modifier = Modifier.padding(horizontal = 20.dp, vertical = 16.dp),
-                verticalArrangement = Arrangement.spacedBy(10.dp)
+                modifier = Modifier.padding(horizontal = 18.dp, vertical = 14.dp),
+                verticalArrangement = Arrangement.spacedBy(9.dp)
             ) {
                 Row(
                     modifier = Modifier.fillMaxWidth(),
@@ -287,45 +401,46 @@ fun GuidedTourOverlay(
                 ) {
                     Surface(
                         shape = RoundedCornerShape(10.dp),
-                        color = MaterialTheme.colorScheme.primaryContainer
+                        color = Gold500.copy(alpha = 0.16f)
                     ) {
                         Text(
                             text = "خطوة ${QuranMetadata.toArabicDigits(step.number)} / ${QuranMetadata.toArabicDigits(total)}",
                             style = MaterialTheme.typography.labelMedium,
                             fontWeight = FontWeight.Bold,
-                            color = MaterialTheme.colorScheme.primary,
+                            color = Gold400,
                             modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp)
                         )
                     }
                     TextButton(onClick = onSkip, modifier = Modifier.testTag("tour_skip_button")) {
-                        Text("تخطي الجولة")
+                        Text("تخطي الجولة", color = Gold400)
                     }
                 }
 
                 LinearProgressIndicator(
                     progress = { progress },
-                    modifier = Modifier.fillMaxWidth().height(6.dp).clip(RoundedCornerShape(6.dp)),
-                    color = Gold500
+                    modifier = Modifier.fillMaxWidth().height(5.dp).clip(RoundedCornerShape(5.dp)),
+                    color = Gold400
                 )
 
                 AnimatedContent(targetState = step, label = "tour_step") { active ->
-                    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
                         Row(
                             verticalAlignment = Alignment.CenterVertically,
                             horizontalArrangement = Arrangement.spacedBy(10.dp)
                         ) {
                             Box(
                                 modifier = Modifier
-                                    .size(42.dp)
+                                    .size(38.dp)
                                     .clip(CircleShape)
-                                    .background(MaterialTheme.colorScheme.primaryContainer),
+                                    .background(MaterialTheme.colorScheme.primaryContainer)
+                                    .border(1.dp, Gold400.copy(alpha = 0.5f), CircleShape),
                                 contentAlignment = Alignment.Center
                             ) {
-                                Icon(active.icon, contentDescription = null, tint = MaterialTheme.colorScheme.primary)
+                                Icon(active.icon, contentDescription = null, tint = Gold400, modifier = Modifier.size(20.dp))
                             }
                             Text(
                                 text = active.titleAr,
-                                style = MaterialTheme.typography.titleLarge,
+                                style = MaterialTheme.typography.titleMedium,
                                 fontWeight = FontWeight.Bold
                             )
                         }
@@ -334,21 +449,20 @@ fun GuidedTourOverlay(
                             style = MaterialTheme.typography.bodyMedium
                         )
                         Surface(
-                            shape = RoundedCornerShape(12.dp),
-                            color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.6f),
+                            shape = RoundedCornerShape(10.dp),
+                            color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.55f),
                             modifier = Modifier.fillMaxWidth()
                         ) {
                             Text(
                                 text = "نصيحة: ${active.tipAr}",
                                 style = MaterialTheme.typography.labelSmall,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                modifier = Modifier.padding(10.dp)
+                                modifier = Modifier.padding(9.dp)
                             )
                         }
                     }
                 }
 
-                Spacer(Modifier.height(4.dp))
                 Row(
                     modifier = Modifier.fillMaxWidth(),
                     horizontalArrangement = Arrangement.spacedBy(10.dp)
@@ -363,9 +477,7 @@ fun GuidedTourOverlay(
                     }
                     Button(
                         onClick = onNext,
-                        colors = if (safeIndex == total - 1) {
-                            ButtonDefaults.buttonColors(containerColor = Gold500, contentColor = Emerald950)
-                        } else ButtonDefaults.buttonColors(),
+                        colors = ButtonDefaults.buttonColors(containerColor = Gold500, contentColor = Emerald950),
                         modifier = Modifier.weight(1.4f).height(48.dp).testTag("tour_next_button"),
                         shape = RoundedCornerShape(12.dp)
                     ) {

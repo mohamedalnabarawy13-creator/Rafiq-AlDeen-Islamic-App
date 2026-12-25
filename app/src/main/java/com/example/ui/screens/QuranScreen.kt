@@ -8,6 +8,9 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.detectTapGestures
+import androidx.compose.foundation.gestures.detectTransformGestures
+import androidx.compose.ui.graphics.graphicsLayer
+import kotlin.math.absoluteValue
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -98,6 +101,7 @@ import com.example.ui.components.ErrorBanner
 import com.example.ui.components.IslamicStarDivider
 import com.example.ui.components.MushafAyahMarker
 import com.example.ui.components.MushafFooterPill
+import com.example.ui.components.MushafPageSideFrame
 import com.example.ui.components.MushafSurahBanner
 import com.example.ui.components.SectionHeaderRow
 import com.example.ui.components.ShareCardDialog
@@ -157,7 +161,6 @@ fun QuranScreen(
     var searchQuery by remember { mutableStateOf("") }
     var pageInput by remember { mutableStateOf("") }
     var selectedAyahForTafsir by remember { mutableStateOf<QuranAyahDisplay?>(null) }
-    var highlightedGlobalNumber by remember { mutableStateOf<Int?>(null) }
     var showKhatmaDialog by remember { mutableStateOf(false) }
     var shareCardRequest by remember { mutableStateOf<ShareCardRequest?>(null) }
     var showReaderControls by remember { mutableStateOf(false) }
@@ -240,7 +243,7 @@ fun QuranScreen(
                 }
 
                 Box(modifier = Modifier.fillMaxSize().background(paperBg)) {
-                    // RTL 604-Page Horizontal Mushaf Pager (inherits RTL layout direction automatically)
+                    // RTL 604-Page Horizontal Mushaf Pager (book-style page turn transform)
                     HorizontalPager(
                         state = pagerState,
                         modifier = Modifier.fillMaxSize().testTag("mushaf_horizontal_pager")
@@ -250,31 +253,48 @@ fun QuranScreen(
                             ?: surahAyahs.filter { it.page == pageNumber }
                         val pageLoading = pageNumber in pageLoadingSet || (isLoading && pageAyahs.isEmpty())
                         val pageErr = pageErrors[pageNumber] ?: if (pageAyahs.isEmpty()) errorAr else null
+                        val pageOffset = ((pagerState.currentPage - pageIdx) + pagerState.currentPageOffsetFraction)
+                        val absOffset = pageOffset.absoluteValue.coerceIn(0f, 1f)
 
                         LaunchedEffect(pageNumber) {
                             onRequestPage(pageNumber)
                         }
 
-                        MushafPageCanvas(
-                            pageNumber = pageNumber,
-                            ayahs = pageAyahs,
-                            isLoading = pageLoading,
-                            errorAr = pageErr,
-                            fontSizeSp = prefs.quranFontSizeSp,
-                            paperBg = paperBg,
-                            paperInk = paperInk,
-                            ornamentColor = ornamentColor,
-                            highlightedGlobalNumber = highlightedGlobalNumber,
-                            onRetry = {
-                                onRequestPage(pageNumber)
-                                onRetryLoad()
-                            },
-                            onToggleControls = { showReaderControls = !showReaderControls },
-                            onTapAyah = { ayah ->
-                                highlightedGlobalNumber = ayah.globalNumber
-                                selectedAyahForTafsir = ayah
-                            }
-                        )
+                        Box(
+                            modifier = Modifier
+                                .fillMaxSize()
+                                .graphicsLayer {
+                                    cameraDistance = 14f * density
+                                    rotationY = (-pageOffset * 18f).coerceIn(-22f, 22f)
+                                    val scale = 1f - (absOffset * 0.045f)
+                                    scaleX = scale
+                                    scaleY = scale
+                                    alpha = 1f - (absOffset * 0.28f)
+                                }
+                        ) {
+                            MushafPageCanvas(
+                                pageNumber = pageNumber,
+                                ayahs = pageAyahs,
+                                isLoading = pageLoading,
+                                errorAr = pageErr,
+                                fontSizeSp = prefs.quranFontSizeSp,
+                                paperBg = paperBg,
+                                paperInk = paperInk,
+                                ornamentColor = ornamentColor,
+                                onRetry = {
+                                    onRequestPage(pageNumber)
+                                    onRetryLoad()
+                                },
+                                onZoomFontSize = { delta ->
+                                    val next = (prefs.quranFontSizeSp + delta).coerceIn(18f, 34f)
+                                    onChangeFontSize(next)
+                                },
+                                onToggleControls = { showReaderControls = !showReaderControls },
+                                onTapAyah = { ayah ->
+                                    selectedAyahForTafsir = ayah
+                                }
+                            )
+                        }
                     }
 
                     // Compact floating pill bar at bottom-right to jump to controls/index without cluttering the Ayah canvas
@@ -772,7 +792,6 @@ fun QuranScreen(
         ModalBottomSheet(
             onDismissRequest = {
                 selectedAyahForTafsir = null
-                highlightedGlobalNumber = null
                 onClearComparativeTafsir()
             },
             sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
@@ -983,8 +1002,8 @@ private fun MushafPageCanvas(
     paperBg: Color,
     paperInk: Color,
     ornamentColor: Color,
-    highlightedGlobalNumber: Int?,
     onRetry: () -> Unit,
+    onZoomFontSize: (Float) -> Unit,
     onToggleControls: () -> Unit,
     onTapAyah: (QuranAyahDisplay) -> Unit
 ) {
@@ -993,8 +1012,8 @@ private fun MushafPageCanvas(
     val headerSurahName = ayahs.lastOrNull()?.surahNameAr
         ?: QuranMetadata.surahByPage(pageNumber).nameAr
     val hizbQuarter = ayahs.lastOrNull()?.hizbQuarter ?: (((pageNumber - 1) * 240) / 604 + 1)
+    val isCenteredOpeningPage = pageNumber == 1 || pageNumber == 2
 
-    // Group contiguous ayahs by Surah so multi-surah pages (like p.534 الرحمن -> الواقعة) render banners properly
     val segments = remember(ayahs) {
         val out = mutableListOf<List<QuranAyahDisplay>>()
         for (a in ayahs) {
@@ -1007,120 +1026,135 @@ private fun MushafPageCanvas(
         out.toList()
     }
 
-    Column(
+    Box(
         modifier = Modifier
             .fillMaxSize()
             .background(paperBg)
-            .padding(horizontal = 14.dp, vertical = 10.dp)
             .pointerInput(Unit) {
                 detectTapGestures(onTap = { onToggleControls() })
             }
+            .pointerInput(Unit) {
+                detectTransformGestures { _, _, zoom, _ ->
+                    if (zoom > 1.03f) onZoomFontSize(0.8f)
+                    else if (zoom < 0.97f) onZoomFontSize(-0.8f)
+                }
+            }
     ) {
-        // Minimal Mushaf Header (Right in RTL: الجزء ... | Left in RTL: Surah Name)
-        Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(horizontal = 4.dp, vertical = 6.dp),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.SpaceBetween
-        ) {
-            Text(
-                text = juzTitle,
-                fontFamily = AmiriFontFamily,
-                fontSize = 14.sp,
-                color = paperInk.copy(alpha = 0.72f),
-                maxLines = 1
-            )
-            Text(
-                text = headerSurahName,
-                fontFamily = AmiriFontFamily,
-                fontSize = 14.sp,
-                color = paperInk.copy(alpha = 0.72f),
-                maxLines = 1
-            )
-        }
+        // Double antique-gold vertical side borders matching the attached Al-Fatihah reference
+        MushafPageSideFrame(accentColor = ornamentColor)
 
-        // Scrollable page body (prevents overflow on smaller screens or large font zoom)
         Column(
             modifier = Modifier
-                .weight(1f)
-                .fillMaxWidth()
-                .verticalScroll(rememberScrollState()),
-            verticalArrangement = Arrangement.Center
+                .fillMaxSize()
+                .padding(horizontal = 20.dp, vertical = 10.dp)
         ) {
-            when {
-                isLoading && ayahs.isEmpty() -> {
-                    Column(
-                        modifier = Modifier.fillMaxWidth().padding(vertical = 80.dp),
-                        horizontalAlignment = Alignment.CenterHorizontally,
-                        verticalArrangement = Arrangement.spacedBy(10.dp)
-                    ) {
-                        CircularProgressIndicator(color = ornamentColor)
-                        Text(
-                            text = "جارٍ تحميل صفحة ${QuranMetadata.toArabicDigits(pageNumber)}...",
-                            style = MaterialTheme.typography.bodySmall,
-                            color = paperInk.copy(alpha = 0.72f)
-                        )
-                    }
-                }
-                errorAr != null && ayahs.isEmpty() -> {
-                    Box(modifier = Modifier.padding(vertical = 24.dp)) {
-                        ErrorBanner(messageAr = errorAr, onRetry = onRetry)
-                    }
-                }
-                else -> {
-                    segments.forEachIndexed { idx, segAyahs ->
-                        val firstAyah = segAyahs.first()
-                        val startsSurah = firstAyah.numberInSurah == 1
-                        if (startsSurah) {
-                            if (idx > 0) Spacer(Modifier.height(10.dp))
-                            MushafSurahBanner(
-                                surahNameAr = firstAyah.surahNameAr,
-                                inkColor = paperInk,
-                                accentColor = ornamentColor
-                            )
-                            if (firstAyah.surahNumber != 1 && firstAyah.surahNumber != 9) {
-                                Text(
-                                    text = "بِسْمِ اللَّهِ الرَّحْمَٰنِ الرَّحِيمِ",
-                                    fontFamily = AmiriFontFamily,
-                                    fontSize = (fontSizeSp + 1f).sp,
-                                    color = paperInk,
-                                    textAlign = TextAlign.Center,
-                                    modifier = Modifier
-                                        .fillMaxWidth()
-                                        .padding(top = 6.dp, bottom = 4.dp)
-                                )
-                            }
-                        }
+            // Minimal Mushaf Header (Right in RTL: الجزء ... | Left in RTL: Surah Name)
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 4.dp, vertical = 4.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.SpaceBetween
+            ) {
+                Text(
+                    text = juzTitle,
+                    fontFamily = AmiriFontFamily,
+                    fontSize = 13.5.sp,
+                    color = ornamentColor.copy(alpha = 0.85f),
+                    maxLines = 1
+                )
+                Text(
+                    text = headerSurahName,
+                    fontFamily = AmiriFontFamily,
+                    fontSize = 13.5.sp,
+                    color = ornamentColor.copy(alpha = 0.85f),
+                    maxLines = 1
+                )
+            }
 
-                        FlowingMushafSegmentText(
-                            ayahs = segAyahs,
-                            fontSizeSp = fontSizeSp,
-                            paperInk = paperInk,
-                            ornamentColor = ornamentColor,
-                            highlightedGlobalNumber = highlightedGlobalNumber,
-                            onTapAyah = onTapAyah
-                        )
+            // Scrollable page body with authentic centered opening for Al-Fatihah & Al-Baqarah start
+            Column(
+                modifier = Modifier
+                    .weight(1f)
+                    .fillMaxWidth()
+                    .verticalScroll(rememberScrollState()),
+                verticalArrangement = if (isCenteredOpeningPage) Arrangement.Center else Arrangement.Center,
+                horizontalAlignment = Alignment.CenterHorizontally
+            ) {
+                when {
+                    isLoading && ayahs.isEmpty() -> {
+                        Column(
+                            modifier = Modifier.fillMaxWidth().padding(vertical = 80.dp),
+                            horizontalAlignment = Alignment.CenterHorizontally,
+                            verticalArrangement = Arrangement.spacedBy(10.dp)
+                        ) {
+                            CircularProgressIndicator(color = ornamentColor)
+                            Text(
+                                text = "جارٍ تحميل صفحة ${QuranMetadata.toArabicDigits(pageNumber)}...",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = paperInk.copy(alpha = 0.72f)
+                            )
+                        }
+                    }
+                    errorAr != null && ayahs.isEmpty() -> {
+                        Box(modifier = Modifier.padding(vertical = 24.dp)) {
+                            ErrorBanner(messageAr = errorAr, onRetry = onRetry)
+                        }
+                    }
+                    else -> {
+                        segments.forEachIndexed { idx, segAyahs ->
+                            val firstAyah = segAyahs.first()
+                            val startsSurah = firstAyah.numberInSurah == 1
+                            if (startsSurah) {
+                                if (idx > 0) Spacer(Modifier.height(14.dp))
+                                MushafSurahBanner(
+                                    surahNameAr = firstAyah.surahNameAr,
+                                    inkColor = paperInk,
+                                    accentColor = ornamentColor
+                                )
+                                Spacer(Modifier.height(if (isCenteredOpeningPage) 18.dp else 6.dp))
+                                if (firstAyah.surahNumber != 1 && firstAyah.surahNumber != 9) {
+                                    Text(
+                                        text = "بِسْمِ اللَّهِ الرَّحْمَٰنِ الرَّحِيمِ",
+                                        fontFamily = AmiriFontFamily,
+                                        fontSize = (fontSizeSp + 2f).sp,
+                                        color = paperInk,
+                                        textAlign = TextAlign.Center,
+                                        modifier = Modifier
+                                            .fillMaxWidth()
+                                            .padding(top = 4.dp, bottom = 8.dp)
+                                    )
+                                }
+                            }
+
+                            FlowingMushafSegmentText(
+                                ayahs = segAyahs,
+                                fontSizeSp = if (isCenteredOpeningPage) (fontSizeSp + 3f).coerceAtMost(36f) else fontSizeSp,
+                                paperInk = paperInk,
+                                ornamentColor = ornamentColor,
+                                centered = isCenteredOpeningPage,
+                                onTapAyah = onTapAyah
+                            )
+                        }
                     }
                 }
             }
-        }
 
-        // Bottom Footer Bar (End/Left in RTL: [ page | ١/٤ الحزب X ])
-        Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(top = 6.dp, bottom = 4.dp),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.End
-        ) {
-            MushafFooterPill(
-                hizbQuarter = hizbQuarter,
-                pageNumber = pageNumber,
-                inkColor = paperInk,
-                accentColor = ornamentColor
-            )
-            Spacer(Modifier.weight(1f))
+            // Clean Footer Bar (page number & Hizb quarter)
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(top = 6.dp, bottom = 2.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.Center
+            ) {
+                MushafFooterPill(
+                    hizbQuarter = hizbQuarter,
+                    pageNumber = pageNumber,
+                    inkColor = paperInk,
+                    accentColor = ornamentColor
+                )
+            }
         }
     }
 }
@@ -1131,26 +1165,19 @@ private fun FlowingMushafSegmentText(
     fontSizeSp: Float,
     paperInk: Color,
     ornamentColor: Color,
-    highlightedGlobalNumber: Int?,
+    centered: Boolean,
     onTapAyah: (QuranAyahDisplay) -> Unit
 ) {
-    val highlightBg = ornamentColor.copy(alpha = 0.22f)
     var textLayout by remember { mutableStateOf<TextLayoutResult?>(null) }
 
-    val annotated = remember(ayahs, highlightedGlobalNumber, paperInk, highlightBg) {
+    val annotated = remember(ayahs, paperInk) {
         buildAnnotatedString {
             ayahs.forEachIndexed { idx, ayah ->
                 val start = length
                 val cleanText = stripLeadingBismillahIfNeeded(ayah)
-                if (ayah.globalNumber == highlightedGlobalNumber) {
-                    pushStyle(SpanStyle(background = highlightBg))
-                }
                 append(cleanText)
                 append(" ")
                 appendInlineContent("ayah_${ayah.globalNumber}", "﴿${QuranMetadata.toArabicDigits(ayah.numberInSurah)}﴾")
-                if (ayah.globalNumber == highlightedGlobalNumber) {
-                    pop()
-                }
                 if (idx < ayahs.lastIndex) append(" ")
                 val end = length
                 addStringAnnotation(
@@ -1163,7 +1190,7 @@ private fun FlowingMushafSegmentText(
         }
     }
 
-    val markerSizeSp = (fontSizeSp * 1.12f).coerceIn(22f, 34f)
+    val markerSizeSp = (fontSizeSp * 1.15f).coerceIn(24f, 38f)
     val inlineContent = remember(ayahs, paperInk, ornamentColor, markerSizeSp) {
         ayahs.associate { ayah ->
             "ayah_${ayah.globalNumber}" to InlineTextContent(
@@ -1188,9 +1215,9 @@ private fun FlowingMushafSegmentText(
         inlineContent = inlineContent,
         fontFamily = AmiriFontFamily,
         fontSize = fontSizeSp.sp,
-        lineHeight = (fontSizeSp * 1.9f).sp,
+        lineHeight = (fontSizeSp * if (centered) 2.15f else 1.95f).sp,
         color = paperInk,
-        textAlign = TextAlign.Justify,
+        textAlign = if (centered) TextAlign.Center else TextAlign.Justify,
         onTextLayout = { textLayout = it },
         modifier = Modifier
             .fillMaxWidth()

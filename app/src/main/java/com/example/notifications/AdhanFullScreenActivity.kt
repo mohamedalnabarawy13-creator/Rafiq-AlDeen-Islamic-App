@@ -128,11 +128,19 @@ class AdhanFullScreenActivity : ComponentActivity() {
                             }
 
                             Text(
-                                text = "حان الآن موعد صلاة $prayerName",
+                                text = "الله أكبر، الله أكبر",
                                 fontFamily = AmiriFontFamily,
-                                fontSize = 30.sp,
+                                fontSize = 36.sp,
                                 fontWeight = FontWeight.Bold,
                                 color = Gold400,
+                                textAlign = TextAlign.Center
+                            )
+                            Text(
+                                text = "حان الآن موعد صلاة $prayerName",
+                                fontFamily = AmiriFontFamily,
+                                fontSize = 26.sp,
+                                fontWeight = FontWeight.Bold,
+                                color = MaterialTheme.colorScheme.onBackground,
                                 textAlign = TextAlign.Center
                             )
                             if (prayerTime.isNotBlank()) {

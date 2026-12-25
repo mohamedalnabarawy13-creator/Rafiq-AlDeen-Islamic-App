@@ -24,20 +24,18 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.rounded.AutoAwesome
 import androidx.compose.material.icons.rounded.AutoStories
 import androidx.compose.material.icons.rounded.Bookmark
 import androidx.compose.material.icons.rounded.BookmarkBorder
-import androidx.compose.material.icons.rounded.CompassCalibration
+import androidx.compose.material.icons.rounded.GraphicEq
 import androidx.compose.material.icons.rounded.GridView
-import androidx.compose.material.icons.rounded.Headphones
+import androidx.compose.material.icons.rounded.Lock
 import androidx.compose.material.icons.rounded.MenuBook
 import androidx.compose.material.icons.rounded.NotificationsActive
 import androidx.compose.material.icons.rounded.Radio
 import androidx.compose.material.icons.rounded.Refresh
 import androidx.compose.material.icons.rounded.Search
 import androidx.compose.material.icons.rounded.Share
-import androidx.compose.material.icons.rounded.VolunteerActivism
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -76,6 +74,7 @@ import com.example.domain.IslamicKnowledgeData
 import com.example.domain.IslamicWorshipAndHadithData
 import com.example.domain.PrayerTimeCalculator
 import com.example.domain.QuranMetadata
+import com.example.ui.components.GoldenSectionDivider
 import com.example.ui.components.IslamicStarDivider
 import com.example.ui.components.sharePlainText
 import com.example.ui.theme.AmiriFontFamily
@@ -83,6 +82,7 @@ import com.example.ui.theme.Emerald900
 import com.example.ui.theme.Emerald950
 import com.example.ui.theme.Gold300
 import com.example.ui.theme.Gold400
+import com.example.ui.theme.Gold500
 import kotlinx.coroutines.delay
 import java.util.Calendar
 
@@ -99,6 +99,7 @@ fun HomeScreen(
     onToggleReminder: (Boolean) -> Unit,
     onOpenGlobalSearch: () -> Unit = {},
     onOpenLiveRadio: () -> Unit = { onNavigate(AppSection.BROADCAST) },
+    onOpenMaqamat: () -> Unit = { onNavigate(AppSection.BROADCAST) },
     onOpenSurahStories: () -> Unit = { onNavigate(AppSection.QURAN) }
 ) {
     val context = LocalContext.current
@@ -145,14 +146,16 @@ fun HomeScreen(
         ActivityResultContracts.RequestPermission()
     ) { granted -> onToggleReminder(granted) }
 
+    val sectionRows = remember { AppSection.entries.chunked(3) }
+
     LazyColumn(
         modifier = Modifier
             .fillMaxSize()
             .background(MaterialTheme.colorScheme.background),
         contentPadding = PaddingValues(horizontal = 16.dp, vertical = 14.dp),
-        verticalArrangement = Arrangement.spacedBy(14.dp)
+        verticalArrangement = Arrangement.spacedBy(12.dp)
     ) {
-        // 1. Greeting & Dates
+        // 1. Calm Luxury Emerald-and-Gold Greeting Header
         item {
             Row(
                 modifier = Modifier.fillMaxWidth(),
@@ -170,7 +173,7 @@ fun HomeScreen(
                     Text(
                         text = "${prayerTimes.hijriDisplayAr}  •  ${prayerTimes.gregorianDisplayAr}",
                         style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                        color = Gold400.copy(alpha = 0.9f)
                     )
                 }
                 IconButton(
@@ -180,7 +183,7 @@ fun HomeScreen(
                     Icon(
                         imageVector = Icons.Rounded.Search,
                         contentDescription = "البحث الشامل",
-                        tint = MaterialTheme.colorScheme.primary
+                        tint = Gold400
                     )
                 }
                 IconButton(
@@ -190,19 +193,19 @@ fun HomeScreen(
                     Icon(
                         imageVector = Icons.Rounded.Refresh,
                         contentDescription = "تحديث مواقيت الصلاة",
-                        tint = MaterialTheme.colorScheme.primary
+                        tint = Gold400
                     )
                 }
             }
         }
 
-        // 2. Hero Next Prayer & Compact Strip Card
+        // 2. Hero Next Prayer Card (compact & crisp)
         item {
             Box(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .clip(RoundedCornerShape(24.dp))
-                    .border(1.dp, Gold400.copy(alpha = 0.35f), RoundedCornerShape(24.dp))
+                    .clip(RoundedCornerShape(22.dp))
+                    .border(1.2.dp, Gold400.copy(alpha = 0.55f), RoundedCornerShape(22.dp))
                     .clickable { onNavigate(AppSection.PRAYER_QIBLA) }
                     .testTag("home_prayer_hero_card")
             ) {
@@ -218,13 +221,13 @@ fun HomeScreen(
                         .background(
                             Brush.verticalGradient(
                                 colors = listOf(
-                                    Emerald950.copy(alpha = 0.55f),
-                                    Emerald900.copy(alpha = 0.88f)
+                                    Emerald950.copy(alpha = 0.58f),
+                                    Emerald900.copy(alpha = 0.9f)
                                 )
                             )
                         )
                 )
-                Column(modifier = Modifier.padding(18.dp)) {
+                Column(modifier = Modifier.padding(16.dp)) {
                     Row(
                         modifier = Modifier.fillMaxWidth(),
                         horizontalArrangement = Arrangement.SpaceBetween,
@@ -238,7 +241,8 @@ fun HomeScreen(
                             )
                             Text(
                                 text = nextSlot.nameAr,
-                                style = MaterialTheme.typography.displayMedium,
+                                style = MaterialTheme.typography.displaySmall,
+                                fontWeight = FontWeight.Bold,
                                 color = Color.White
                             )
                         }
@@ -246,17 +250,18 @@ fun HomeScreen(
                             Text(
                                 text = nextSlot.timeDisplayAr,
                                 style = MaterialTheme.typography.titleLarge,
-                                color = Gold400
+                                color = Gold400,
+                                fontWeight = FontWeight.Bold
                             )
                             Text(
                                 text = "متبقّي ${PrayerTimeCalculator.formatCountdown(remainingSeconds)}",
                                 style = MaterialTheme.typography.labelMedium,
-                                color = Color.White.copy(alpha = 0.9f)
+                                color = Color.White.copy(alpha = 0.92f)
                             )
                         }
                     }
 
-                    Spacer(Modifier.height(14.dp))
+                    Spacer(Modifier.height(10.dp))
                     Row(
                         modifier = Modifier.fillMaxWidth(),
                         horizontalArrangement = Arrangement.SpaceBetween
@@ -267,24 +272,24 @@ fun HomeScreen(
                                 horizontalAlignment = Alignment.CenterHorizontally,
                                 modifier = Modifier
                                     .clip(RoundedCornerShape(10.dp))
-                                    .background(if (isNext) Gold400.copy(alpha = 0.22f) else Color.Transparent)
-                                    .padding(horizontal = 6.dp, vertical = 5.dp)
+                                    .background(if (isNext) Gold400.copy(alpha = 0.24f) else Color.Transparent)
+                                    .padding(horizontal = 6.dp, vertical = 4.dp)
                             ) {
                                 Text(
                                     text = slot.nameAr,
                                     style = MaterialTheme.typography.labelSmall,
-                                    color = if (isNext) Gold300 else Color.White.copy(alpha = 0.78f)
+                                    color = if (isNext) Gold300 else Color.White.copy(alpha = 0.8f)
                                 )
                                 Text(
                                     text = slot.timeDisplayAr.replace(" ص", "").replace(" م", ""),
                                     style = MaterialTheme.typography.labelMedium,
                                     fontWeight = if (isNext) FontWeight.Bold else FontWeight.Medium,
-                                    color = if (isNext) Color.White else Color.White.copy(alpha = 0.9f)
+                                    color = Color.White
                                 )
                             }
                         }
                     }
-                    Spacer(Modifier.height(8.dp))
+                    Spacer(Modifier.height(6.dp))
                     Text(
                         text = if (prayerLoading) "جارٍ تحديث المواقيت..." else "آخر تحديث: ${PrayerTimeCalculator.formatLastUpdatedArabic(prayerTimes.lastUpdatedMillis)} • ${prayerTimes.sourceLabelAr}",
                         style = MaterialTheme.typography.labelSmall,
@@ -296,62 +301,70 @@ fun HomeScreen(
             }
         }
 
-        // 3. Concise Shortcuts Row + Live Radio & Surah Stories Quick Pills
+        // Gold Section Divider
+        item { GoldenSectionDivider() }
+
+        // 3. ALL 15 Primary Sections Clearly Organized Right on the Home Screen
         item {
-            Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.SpaceBetween
-                ) {
-                    QuickShortcutItem("القرآن", Icons.Rounded.MenuBook) { onNavigate(AppSection.QURAN) }
-                    QuickShortcutItem("اسأل الشيخ", Icons.Rounded.AutoAwesome) { onNavigate(AppSection.ASK_SHEIKH) }
-                    QuickShortcutItem("الأذكار", Icons.Rounded.VolunteerActivism) { onNavigate(AppSection.ADHKAR) }
-                    QuickShortcutItem("القبلة", Icons.Rounded.CompassCalibration) { onNavigate(AppSection.PRAYER_QIBLA) }
-                    QuickShortcutItem("القراء", Icons.Rounded.Headphones) { onNavigate(AppSection.BROADCAST) }
-                }
+            SectionBlockTitle(
+                titleAr = "الأقسام الرئيسية (١٥ قسمًا)",
+                subtitleAr = "جميع أقسام رفيق الدين الإسلامي منظّمة في مكان واحد"
+            )
+        }
+
+        sectionRows.forEachIndexed { rowIdx, rowItems ->
+            item(key = "home_sections_row_$rowIdx") {
                 Row(
                     modifier = Modifier.fillMaxWidth(),
                     horizontalArrangement = Arrangement.spacedBy(10.dp)
                 ) {
-                    Surface(
-                        modifier = Modifier
-                            .weight(1f)
-                            .clip(RoundedCornerShape(14.dp))
-                            .border(0.8.dp, MaterialTheme.colorScheme.outlineVariant, RoundedCornerShape(14.dp))
-                            .clickable(onClick = onOpenLiveRadio)
-                            .testTag("home_live_radio_quick"),
-                        color = MaterialTheme.colorScheme.surface
-                    ) {
-                        Row(
-                            modifier = Modifier.padding(horizontal = 12.dp, vertical = 10.dp),
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(8.dp)
-                        ) {
-                            Icon(Icons.Rounded.Radio, contentDescription = null, tint = MaterialTheme.colorScheme.primary, modifier = Modifier.size(20.dp))
-                            Text("الإذاعة المباشرة", style = MaterialTheme.typography.labelLarge, fontWeight = FontWeight.Bold, maxLines = 1)
-                        }
+                    rowItems.forEach { section ->
+                        HomeSectionTile(
+                            section = section,
+                            isTemporarilyClosed = section == AppSection.STORIES,
+                            onClick = { onNavigate(section) },
+                            modifier = Modifier.weight(1f)
+                        )
                     }
-                    Surface(
-                        modifier = Modifier
-                            .weight(1f)
-                            .clip(RoundedCornerShape(14.dp))
-                            .border(0.8.dp, MaterialTheme.colorScheme.outlineVariant, RoundedCornerShape(14.dp))
-                            .clickable(onClick = onOpenSurahStories)
-                            .testTag("home_surah_stories_quick"),
-                        color = MaterialTheme.colorScheme.surface
-                    ) {
-                        Row(
-                            modifier = Modifier.padding(horizontal = 12.dp, vertical = 10.dp),
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(8.dp)
-                        ) {
-                            Icon(Icons.Rounded.AutoStories, contentDescription = null, tint = MaterialTheme.colorScheme.primary, modifier = Modifier.size(20.dp))
-                            Text("قصص السور (١١٤)", style = MaterialTheme.typography.labelLarge, fontWeight = FontWeight.Bold, maxLines = 1)
-                        }
+                    repeat(3 - rowItems.size) {
+                        Spacer(modifier = Modifier.weight(1f))
                     }
                 }
             }
         }
+
+        // Quick Featured Strip: Live Radio, Maqamat (8), Surah Stories (114)
+        item {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                FeaturedQuickPill(
+                    label = "الإذاعة المباشرة",
+                    icon = Icons.Rounded.Radio,
+                    tag = "home_live_radio_quick",
+                    onClick = onOpenLiveRadio,
+                    modifier = Modifier.weight(1f)
+                )
+                FeaturedQuickPill(
+                    label = "المقامات (٨)",
+                    icon = Icons.Rounded.GraphicEq,
+                    tag = "home_maqamat_quick",
+                    onClick = onOpenMaqamat,
+                    modifier = Modifier.weight(1f)
+                )
+                FeaturedQuickPill(
+                    label = "قصص السور",
+                    icon = Icons.Rounded.AutoStories,
+                    tag = "home_surah_stories_quick",
+                    onClick = onOpenSurahStories,
+                    modifier = Modifier.weight(1f)
+                )
+            }
+        }
+
+        // Gold Section Divider
+        item { GoldenSectionDivider() }
 
         // 4. Continue last Quran reading / listening
         item {
@@ -360,7 +373,7 @@ fun HomeScreen(
                 modifier = Modifier
                     .fillMaxWidth()
                     .clip(RoundedCornerShape(18.dp))
-                    .border(1.dp, MaterialTheme.colorScheme.outlineVariant, RoundedCornerShape(18.dp))
+                    .border(1.dp, Gold500.copy(alpha = 0.4f), RoundedCornerShape(18.dp))
                     .clickable { onContinueQuran(lastSurah.number) }
                     .testTag("home_continue_reading_card"),
                 color = MaterialTheme.colorScheme.surface
@@ -371,7 +384,7 @@ fun HomeScreen(
                 ) {
                     Box(
                         modifier = Modifier
-                            .size(44.dp)
+                            .size(46.dp)
                             .clip(RoundedCornerShape(12.dp))
                             .background(MaterialTheme.colorScheme.primaryContainer),
                         contentAlignment = Alignment.Center
@@ -379,7 +392,7 @@ fun HomeScreen(
                         Icon(
                             imageVector = Icons.Rounded.MenuBook,
                             contentDescription = null,
-                            tint = MaterialTheme.colorScheme.primary
+                            tint = Gold400
                         )
                     }
                     Spacer(Modifier.width(12.dp))
@@ -387,7 +400,7 @@ fun HomeScreen(
                         Text(
                             text = "متابعة آخر قراءة",
                             style = MaterialTheme.typography.labelMedium,
-                            color = MaterialTheme.colorScheme.primary
+                            color = Gold400
                         )
                         Text(
                             text = "سورة ${lastSurah.nameAr} • صفحة ${QuranMetadata.toArabicDigits(prefs.lastQuranPage)}",
@@ -407,37 +420,23 @@ fun HomeScreen(
                     Icon(
                         imageVector = Icons.Rounded.GridView,
                         contentDescription = null,
-                        tint = MaterialTheme.colorScheme.onSurfaceVariant
+                        tint = Gold400.copy(alpha = 0.8f)
                     )
                 }
             }
         }
 
-        // 5. Daily Fact Card
+        // Gold Section Divider before Daily Elements
+        item { GoldenSectionDivider() }
+
         item {
-            val favKey = "fact:${dailyFact.id}"
-            val isFav = favorites.any { it.key == favKey }
-            DailyHighlightCard(
-                badge = "معلومة اليوم • ${dailyFact.categoryAr}",
-                title = dailyFact.titleAr,
-                body = "${dailyFact.explanationAr}\n\nالفائدة: ${dailyFact.benefitAr}",
-                source = dailyFact.sourceAr,
-                isFavorite = isFav,
-                onClick = { onNavigate(AppSection.KNOWLEDGE) },
-                onToggleFav = {
-                    onToggleFavorite(favKey, "معلومة", dailyFact.titleAr, dailyFact.explanationAr, dailyFact.sourceAr)
-                },
-                onShare = {
-                    sharePlainText(
-                        context,
-                        dailyFact.titleAr,
-                        "${dailyFact.titleAr}\n\n${dailyFact.explanationAr}\nالفائدة: ${dailyFact.benefitAr}\nالمصدر: ${dailyFact.sourceAr}\n\n— تطبيق رفيق الدين الإسلامي"
-                    )
-                }
+            SectionBlockTitle(
+                titleAr = "الورد اليومي المتجدد",
+                subtitleAr = "آية اليوم • ذكر اليوم • المعلومة الإسلامية اليومية"
             )
         }
 
-        // 6. Verse of the Day Card
+        // 5. Daily Element #1: آية اليوم
         item {
             val favKey = "verse:${dailyVerse.surahNumber}:${dailyVerse.ayahNumber}"
             val isFav = favorites.any { it.key == favKey }
@@ -445,16 +444,17 @@ fun HomeScreen(
                 modifier = Modifier
                     .fillMaxWidth()
                     .clip(RoundedCornerShape(20.dp))
-                    .border(1.dp, MaterialTheme.colorScheme.primary.copy(alpha = 0.25f), RoundedCornerShape(20.dp))
+                    .border(1.1.dp, Gold500.copy(alpha = 0.45f), RoundedCornerShape(20.dp))
                     .clickable { onContinueQuran(dailyVerse.surahNumber) },
                 color = MaterialTheme.colorScheme.surface
             ) {
                 Column(modifier = Modifier.padding(16.dp)) {
                     Row(verticalAlignment = Alignment.CenterVertically) {
                         Text(
-                            text = "آية اليوم • سورة ${dailyVerse.surahNameAr} (${dailyVerse.ayahNumber})",
+                            text = "آية اليوم • سورة ${dailyVerse.surahNameAr} (${QuranMetadata.toArabicDigits(dailyVerse.ayahNumber)})",
                             style = MaterialTheme.typography.labelMedium,
-                            color = MaterialTheme.colorScheme.primary,
+                            fontWeight = FontWeight.Bold,
+                            color = Gold400,
                             modifier = Modifier.weight(1f)
                         )
                         IconButton(onClick = {
@@ -463,7 +463,7 @@ fun HomeScreen(
                             Icon(
                                 imageVector = if (isFav) Icons.Rounded.Bookmark else Icons.Rounded.BookmarkBorder,
                                 contentDescription = "حفظ الآية",
-                                tint = MaterialTheme.colorScheme.primary
+                                tint = Gold400
                             )
                         }
                         IconButton(onClick = {
@@ -480,7 +480,7 @@ fun HomeScreen(
                             )
                         }
                     }
-                    IslamicStarDivider(color = MaterialTheme.colorScheme.primary)
+                    IslamicStarDivider(color = Gold400)
                     Spacer(Modifier.height(6.dp))
                     Text(
                         text = "﴿${dailyVerse.textUthmani}﴾",
@@ -501,7 +501,57 @@ fun HomeScreen(
             }
         }
 
-        // 7. Hadith of the Day Card
+        item { GoldenSectionDivider() }
+
+        // 6. Daily Element #2: ذكر اليوم
+        item {
+            val favKey = "dhikr:${dailyDhikr.id}"
+            val isFav = favorites.any { it.key == favKey }
+            DailyHighlightCard(
+                badge = "ذكر اليوم • ${if (dailyDhikr.isPropheticMaathur) "مأثور" else "دعاء عام"}",
+                title = dailyDhikr.titleAr,
+                body = dailyDhikr.textAr,
+                source = dailyDhikr.sourceAr,
+                isFavorite = isFav,
+                onClick = { onNavigate(AppSection.ADHKAR) },
+                onToggleFav = {
+                    onToggleFavorite(favKey, "ذكر", dailyDhikr.titleAr, dailyDhikr.textAr, dailyDhikr.sourceAr)
+                },
+                onShare = {
+                    sharePlainText(context, dailyDhikr.titleAr, "${dailyDhikr.textAr}\n\nالمصدر: ${dailyDhikr.sourceAr}")
+                }
+            )
+        }
+
+        item { GoldenSectionDivider() }
+
+        // 7. Daily Element #3: المعلومة الإسلامية اليومية
+        item {
+            val favKey = "fact:${dailyFact.id}"
+            val isFav = favorites.any { it.key == favKey }
+            DailyHighlightCard(
+                badge = "المعلومة الإسلامية اليومية • ${dailyFact.categoryAr}",
+                title = dailyFact.titleAr,
+                body = "${dailyFact.explanationAr}\n\nالفائدة: ${dailyFact.benefitAr}",
+                source = dailyFact.sourceAr,
+                isFavorite = isFav,
+                onClick = { onNavigate(AppSection.KNOWLEDGE) },
+                onToggleFav = {
+                    onToggleFavorite(favKey, "معلومة", dailyFact.titleAr, dailyFact.explanationAr, dailyFact.sourceAr)
+                },
+                onShare = {
+                    sharePlainText(
+                        context,
+                        dailyFact.titleAr,
+                        "${dailyFact.titleAr}\n\n${dailyFact.explanationAr}\nالفائدة: ${dailyFact.benefitAr}\nالمصدر: ${dailyFact.sourceAr}\n\n— تطبيق رفيق الدين الإسلامي"
+                    )
+                }
+            )
+        }
+
+        item { GoldenSectionDivider() }
+
+        // 8. Daily Element #4: حديث اليوم
         item {
             val favKey = "hadith:${dailyHadith.id}"
             val isFav = favorites.any { it.key == favKey }
@@ -525,32 +575,14 @@ fun HomeScreen(
             )
         }
 
-        // 8. Dhikr of the Day Card
-        item {
-            val favKey = "dhikr:${dailyDhikr.id}"
-            val isFav = favorites.any { it.key == favKey }
-            DailyHighlightCard(
-                badge = "ذكر اليوم • ${if (dailyDhikr.isPropheticMaathur) "مأثور" else "دعاء عام"}",
-                title = dailyDhikr.titleAr,
-                body = dailyDhikr.textAr,
-                source = dailyDhikr.sourceAr,
-                isFavorite = isFav,
-                onClick = { onNavigate(AppSection.ADHKAR) },
-                onToggleFav = {
-                    onToggleFavorite(favKey, "ذكر", dailyDhikr.titleAr, dailyDhikr.textAr, dailyDhikr.sourceAr)
-                },
-                onShare = {
-                    sharePlainText(context, dailyDhikr.titleAr, "${dailyDhikr.textAr}\n\nالمصدر: ${dailyDhikr.sourceAr}")
-                }
-            )
-        }
+        item { GoldenSectionDivider() }
 
-        // 9. Remaining 6 Daily Rotating Digest Elements (with subtle thin dividers)
+        // 9. Remaining 6 Daily Rotating Digest Elements
         item {
             Surface(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .border(1.dp, MaterialTheme.colorScheme.outlineVariant, RoundedCornerShape(20.dp)),
+                    .border(1.dp, Gold500.copy(alpha = 0.35f), RoundedCornerShape(20.dp)),
                 shape = RoundedCornerShape(20.dp),
                 color = MaterialTheme.colorScheme.surface
             ) {
@@ -559,30 +591,32 @@ fun HomeScreen(
                         "زاد اليوم المتجدد (٦ فقرات إضافية موثقة)",
                         style = MaterialTheme.typography.titleMedium,
                         fontWeight = FontWeight.Bold,
-                        color = MaterialTheme.colorScheme.primary
+                        color = Gold400
                     )
-                    HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.55f), thickness = 0.7.dp)
+                    HorizontalDivider(color = Gold500.copy(alpha = 0.4f), thickness = 0.8.dp)
                     CompactDigestRow("دعاء اليوم", dailyDigest.duaAr, dailyDigest.duaRefAr) { onNavigate(AppSection.ADHKAR) }
-                    HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.35f), thickness = 0.6.dp)
+                    HorizontalDivider(color = Gold500.copy(alpha = 0.22f), thickness = 0.6.dp)
                     CompactDigestRow("فائدة اليوم", dailyDigest.benefitAr, "تدبّر وعمل") { onNavigate(AppSection.ENCYCLOPEDIA) }
-                    HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.35f), thickness = 0.6.dp)
+                    HorizontalDivider(color = Gold500.copy(alpha = 0.22f), thickness = 0.6.dp)
                     CompactDigestRow("قصة اليوم • ${dailyDigest.shortStoryTitleAr}", dailyDigest.shortStoryBodyAr, dailyDigest.shortStoryRefAr) { onNavigate(AppSection.STORIES) }
-                    HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.35f), thickness = 0.6.dp)
+                    HorizontalDivider(color = Gold500.copy(alpha = 0.22f), thickness = 0.6.dp)
                     CompactDigestRow("اسم الله اليوم • ${dailyDigest.nameAr}", dailyDigest.nameMeaningAr, "أسماء الله الحسنى") { onNavigate(AppSection.KNOWLEDGE) }
-                    HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.35f), thickness = 0.6.dp)
+                    HorizontalDivider(color = Gold500.copy(alpha = 0.22f), thickness = 0.6.dp)
                     CompactDigestRow("سؤال اليوم: ${dailyDigest.questionAr}", dailyDigest.answerAr, "سؤال وجواب") { onNavigate(AppSection.ENCYCLOPEDIA) }
-                    HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.35f), thickness = 0.6.dp)
+                    HorizontalDivider(color = Gold500.copy(alpha = 0.22f), thickness = 0.6.dp)
                     CompactDigestRow("تصحيح مفهوم اليوم: ${dailyDigest.misconceptionTitleAr}", dailyDigest.misconceptionCorrectionAr, "تصحيح المفاهيم") { onNavigate(AppSection.MISCONCEPTIONS) }
                 }
             }
         }
 
-        // 9. Optional Daily Reminder Toggle
+        item { GoldenSectionDivider() }
+
+        // 10. Optional Daily Reminder Toggle
         item {
             Surface(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .border(1.dp, MaterialTheme.colorScheme.outlineVariant, RoundedCornerShape(18.dp)),
+                    .border(1.dp, Gold500.copy(alpha = 0.35f), RoundedCornerShape(18.dp)),
                 shape = RoundedCornerShape(18.dp),
                 color = MaterialTheme.colorScheme.surface
             ) {
@@ -593,7 +627,7 @@ fun HomeScreen(
                     Icon(
                         imageVector = Icons.Rounded.NotificationsActive,
                         contentDescription = null,
-                        tint = MaterialTheme.colorScheme.primary
+                        tint = Gold400
                     )
                     Spacer(Modifier.width(12.dp))
                     Column(modifier = Modifier.weight(1f)) {
@@ -624,41 +658,142 @@ fun HomeScreen(
 }
 
 @Composable
-private fun QuickShortcutItem(
+private fun SectionBlockTitle(
+    titleAr: String,
+    subtitleAr: String
+) {
+    Column(modifier = Modifier.fillMaxWidth().padding(horizontal = 2.dp)) {
+        Text(
+            text = titleAr,
+            style = MaterialTheme.typography.titleLarge,
+            fontWeight = FontWeight.Bold,
+            color = Gold400
+        )
+        Text(
+            text = subtitleAr,
+            style = MaterialTheme.typography.bodySmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant
+        )
+    }
+}
+
+@Composable
+private fun HomeSectionTile(
+    section: AppSection,
+    isTemporarilyClosed: Boolean,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier
+) {
+    Surface(
+        modifier = modifier
+            .height(104.dp)
+            .clip(RoundedCornerShape(16.dp))
+            .border(
+                width = 0.9.dp,
+                color = if (isTemporarilyClosed) Gold500.copy(alpha = 0.35f) else Gold500.copy(alpha = 0.28f),
+                shape = RoundedCornerShape(16.dp)
+            )
+            .clickable(onClick = onClick)
+            .testTag("home_section_tile_${section.route}"),
+        color = MaterialTheme.colorScheme.surface
+    ) {
+        Box(modifier = Modifier.fillMaxSize().padding(8.dp)) {
+            if (isTemporarilyClosed) {
+                Surface(
+                    shape = RoundedCornerShape(6.dp),
+                    color = Gold500.copy(alpha = 0.16f),
+                    modifier = Modifier.align(Alignment.TopEnd)
+                ) {
+                    Row(
+                        modifier = Modifier.padding(horizontal = 5.dp, vertical = 2.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(2.dp)
+                    ) {
+                        Icon(
+                            imageVector = Icons.Rounded.Lock,
+                            contentDescription = "مغلقة حاليًا",
+                            tint = Gold400,
+                            modifier = Modifier.size(10.dp)
+                        )
+                        Text(
+                            text = "مغلقة",
+                            style = MaterialTheme.typography.labelSmall,
+                            fontSize = 9.sp,
+                            color = Gold400,
+                            fontWeight = FontWeight.Bold
+                        )
+                    }
+                }
+            }
+            Column(
+                modifier = Modifier.fillMaxSize(),
+                horizontalAlignment = Alignment.CenterHorizontally,
+                verticalArrangement = Arrangement.Center
+            ) {
+                Box(
+                    modifier = Modifier
+                        .size(40.dp)
+                        .clip(CircleShape)
+                        .background(MaterialTheme.colorScheme.primaryContainer)
+                        .border(0.8.dp, Gold400.copy(alpha = 0.45f), CircleShape),
+                    contentAlignment = Alignment.Center
+                ) {
+                    Icon(
+                        imageVector = section.icon,
+                        contentDescription = section.titleAr,
+                        tint = if (isTemporarilyClosed) Gold400.copy(alpha = 0.7f) else Gold400,
+                        modifier = Modifier.size(20.dp)
+                    )
+                }
+                Spacer(Modifier.height(7.dp))
+                Text(
+                    text = section.titleAr,
+                    style = MaterialTheme.typography.labelSmall,
+                    fontWeight = FontWeight.Bold,
+                    color = MaterialTheme.colorScheme.onSurface,
+                    textAlign = TextAlign.Center,
+                    maxLines = 2,
+                    overflow = TextOverflow.Ellipsis,
+                    lineHeight = 14.sp
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun FeaturedQuickPill(
     label: String,
     icon: ImageVector,
-    onClick: () -> Unit
+    tag: String,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier
 ) {
-    Column(
-        horizontalAlignment = Alignment.CenterHorizontally,
-        modifier = Modifier
+    Surface(
+        modifier = modifier
+            .height(48.dp)
             .clip(RoundedCornerShape(14.dp))
+            .border(0.9.dp, Gold500.copy(alpha = 0.45f), RoundedCornerShape(14.dp))
             .clickable(onClick = onClick)
-            .padding(horizontal = 6.dp, vertical = 6.dp)
-            .testTag("shortcut_$label")
+            .testTag(tag),
+        color = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.45f)
     ) {
-        Box(
-            modifier = Modifier
-                .size(50.dp)
-                .clip(CircleShape)
-                .background(MaterialTheme.colorScheme.primaryContainer)
-                .border(1.dp, MaterialTheme.colorScheme.primary.copy(alpha = 0.2f), CircleShape),
-            contentAlignment = Alignment.Center
+        Row(
+            modifier = Modifier.padding(horizontal = 8.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.Center
         ) {
-            Icon(
-                imageVector = icon,
-                contentDescription = label,
-                tint = MaterialTheme.colorScheme.primary,
-                modifier = Modifier.size(24.dp)
+            Icon(icon, contentDescription = null, tint = Gold400, modifier = Modifier.size(16.dp))
+            Spacer(Modifier.width(4.dp))
+            Text(
+                text = label,
+                style = MaterialTheme.typography.labelSmall,
+                fontWeight = FontWeight.Bold,
+                color = MaterialTheme.colorScheme.onSurface,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis
             )
         }
-        Spacer(Modifier.height(6.dp))
-        Text(
-            text = label,
-            style = MaterialTheme.typography.labelSmall,
-            color = MaterialTheme.colorScheme.onBackground,
-            maxLines = 1
-        )
     }
 }
 
@@ -677,7 +812,7 @@ private fun DailyHighlightCard(
         modifier = Modifier
             .fillMaxWidth()
             .clip(RoundedCornerShape(20.dp))
-            .border(1.dp, MaterialTheme.colorScheme.outlineVariant, RoundedCornerShape(20.dp))
+            .border(1.dp, Gold500.copy(alpha = 0.35f), RoundedCornerShape(20.dp))
             .clickable(onClick = onClick),
         color = MaterialTheme.colorScheme.surface
     ) {
@@ -685,12 +820,13 @@ private fun DailyHighlightCard(
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Surface(
                     shape = RoundedCornerShape(8.dp),
-                    color = MaterialTheme.colorScheme.primaryContainer
+                    color = Gold500.copy(alpha = 0.16f)
                 ) {
                     Text(
                         text = badge,
                         style = MaterialTheme.typography.labelSmall,
-                        color = MaterialTheme.colorScheme.onPrimaryContainer,
+                        fontWeight = FontWeight.Bold,
+                        color = Gold400,
                         modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp)
                     )
                 }
@@ -699,7 +835,7 @@ private fun DailyHighlightCard(
                     Icon(
                         imageVector = if (isFavorite) Icons.Rounded.Bookmark else Icons.Rounded.BookmarkBorder,
                         contentDescription = "حفظ",
-                        tint = MaterialTheme.colorScheme.primary
+                        tint = Gold400
                     )
                 }
                 IconButton(onClick = onShare) {
@@ -713,19 +849,20 @@ private fun DailyHighlightCard(
             Text(
                 text = title,
                 style = MaterialTheme.typography.titleMedium,
+                fontWeight = FontWeight.Bold,
                 color = MaterialTheme.colorScheme.onSurface
             )
             Spacer(Modifier.height(6.dp))
             Text(
                 text = body,
                 style = MaterialTheme.typography.bodyMedium,
-                color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.9f)
+                color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.92f)
             )
             Spacer(Modifier.height(8.dp))
             Text(
                 text = "المصدر: $source",
                 style = MaterialTheme.typography.labelSmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant
+                color = Gold400.copy(alpha = 0.85f)
             )
         }
     }
@@ -746,10 +883,9 @@ private fun CompactDigestRow(
         color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.42f)
     ) {
         Column(modifier = Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(3.dp)) {
-            Text(label, style = MaterialTheme.typography.labelLarge, fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.primary)
+            Text(label, style = MaterialTheme.typography.labelLarge, fontWeight = FontWeight.Bold, color = Gold400)
             Text(body, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurface)
             Text("المصدر: $source", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
         }
     }
 }
-

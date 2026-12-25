@@ -3,6 +3,9 @@ package com.example
 import android.content.Context
 import android.content.Intent
 import android.util.Log
+import android.net.ConnectivityManager
+import android.net.NetworkCapabilities
+import com.google.firebase.FirebaseOptions
 import com.google.firebase.FirebaseApp
 import com.google.firebase.appcheck.FirebaseAppCheck
 import com.google.firebase.appcheck.debug.DebugAppCheckProviderFactory
@@ -19,7 +22,7 @@ private const val RECAPTCHA_SITE_KEY_RES = "recaptcha_site_key"
 /**
  * Tracks real Firebase initialization health so AI screens can surface honest,
  * actionable Arabic diagnostics instead of opaque crashes if google-services.json
- * was omitted during an external CI/GitHub build.
+ * was omitted during an external CI/GitHub build. Never exposes any API key or token.
  */
 object FirebaseInitStatus {
     @Volatile
@@ -31,8 +34,21 @@ object FirebaseInitStatus {
         private set
 
     @Volatile
+    var appCheckInstalled: Boolean = false
+        internal set
+
+    @Volatile
     var diagnosticMessageAr: String? = null
         private set
+
+    fun appCheckModeAr(): String = if (BuildConfig.DEBUG) "وضع التطوير (Debug App Check)" else "وضع النشر (reCAPTCHA Enterprise)"
+
+    fun isNetworkConnected(context: Context): Boolean = runCatching {
+        val cm = context.getSystemService(Context.CONNECTIVITY_SERVICE) as ConnectivityManager
+        val active = cm.activeNetwork ?: return@runCatching false
+        val caps = cm.getNetworkCapabilities(active) ?: return@runCatching false
+        caps.hasCapability(NetworkCapabilities.NET_CAPABILITY_INTERNET)
+    }.getOrDefault(false)
 
     fun checkResourcesPresent(context: Context): Boolean {
         val pkg = context.packageName
@@ -65,11 +81,16 @@ object FirebaseInitStatus {
             Log.e(TAG, "Missing google-services resources (google_app_id / google_api_key / project_id) in APK.")
             return false
         }
-        val app = runCatching { FirebaseApp.initializeApp(appCtx) }.getOrElse { e ->
+        var app = runCatching { FirebaseApp.initializeApp(appCtx) }.getOrElse { e ->
             Log.e(TAG, "FirebaseApp.initializeApp threw exception", e)
-            isInitialized = false
-            diagnosticMessageAr = "فشلت تهيئة Firebase على الجهاز: ${e.localizedMessage ?: "خطأ غير معروف"}"
-            return false
+            null
+        }
+        if (app == null && FirebaseApp.getApps(appCtx).isEmpty()) {
+            // Secondary safeguard reading options explicitly from generated APK string resources (no hardcoded secrets)
+            val opts = runCatching { FirebaseOptions.fromResource(appCtx) }.getOrNull()
+            if (opts != null) {
+                app = runCatching { FirebaseApp.initializeApp(appCtx, opts) }.getOrNull()
+            }
         }
         return if (app != null || FirebaseApp.getApps(appCtx).isNotEmpty()) {
             isInitialized = true
@@ -121,6 +142,7 @@ fun configureAppCheck(context: Context, intent: Intent?) {
             FirebaseAppCheck.getInstance().installAppCheckProviderFactory(
                 DebugAppCheckProviderFactory.getInstance()
             )
+            FirebaseInitStatus.appCheckInstalled = true
             Log.d(TAG, "DebugAppCheckProviderFactory installed.")
         } else {
             val resId = context.resources.getIdentifier(
@@ -134,6 +156,7 @@ fun configureAppCheck(context: Context, intent: Intent?) {
                     FirebaseAppCheck.getInstance().installAppCheckProviderFactory(
                         RecaptchaAppCheckProviderFactory.getInstance(siteKey)
                     )
+                    FirebaseInitStatus.appCheckInstalled = true
                     Log.d(TAG, "RecaptchaAppCheckProviderFactory installed.")
                 } else {
                     Log.e(TAG, "recaptcha_site_key resource is blank.")

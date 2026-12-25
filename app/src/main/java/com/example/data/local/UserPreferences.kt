@@ -88,6 +88,9 @@ data class UserPrefsState(
     val storageLimitMb: Int = 1024, // 500, 1024, 2048, 5120, 10240
     val wifiOnlyDownloads: Boolean = true,
     val audioVolume: Float = 1.0f,
+    val audioClarityEnabled: Boolean = false,
+    val audioWarmthEnabled: Boolean = false,
+    val audioSoftReverbEnabled: Boolean = false,
     val prayerAlertMode: PrayerAlertMode = PrayerAlertMode.NOTIFICATION,
     val prayerAlarms: Map<String, PrayerAlarmPref> = PrayerAlarmKeys.ALL_KEYS.associateWith { PrayerAlarmPref() },
     val reminderSettings: Map<String, ReminderSetting> = ReminderType.entries.associate {
@@ -116,6 +119,9 @@ class UserPreferencesRepository(private val context: Context) {
         val STORAGE_LIMIT_MB = intPreferencesKey("storage_limit_mb")
         val WIFI_ONLY = booleanPreferencesKey("wifi_only_downloads")
         val AUDIO_VOLUME = floatPreferencesKey("audio_volume")
+        val AUDIO_CLARITY = booleanPreferencesKey("audio_clarity_enabled")
+        val AUDIO_WARMTH = booleanPreferencesKey("audio_warmth_enabled")
+        val AUDIO_REVERB = booleanPreferencesKey("audio_soft_reverb_enabled")
         val PRAYER_ALERT_MODE = stringPreferencesKey("prayer_alert_mode")
     }
 
@@ -165,6 +171,9 @@ class UserPreferencesRepository(private val context: Context) {
             storageLimitMb = p[Keys.STORAGE_LIMIT_MB] ?: 1024,
             wifiOnlyDownloads = p[Keys.WIFI_ONLY] ?: true,
             audioVolume = (p[Keys.AUDIO_VOLUME] ?: 1.0f).coerceIn(0f, 1f),
+            audioClarityEnabled = p[Keys.AUDIO_CLARITY] ?: false,
+            audioWarmthEnabled = p[Keys.AUDIO_WARMTH] ?: false,
+            audioSoftReverbEnabled = p[Keys.AUDIO_REVERB] ?: false,
             prayerAlertMode = p[Keys.PRAYER_ALERT_MODE]?.let {
                 runCatching { PrayerAlertMode.valueOf(it) }.getOrNull()
             } ?: PrayerAlertMode.NOTIFICATION,
@@ -266,6 +275,14 @@ class UserPreferencesRepository(private val context: Context) {
 
     suspend fun updateAudioVolume(vol: Float) {
         context.dataStore.edit { it[Keys.AUDIO_VOLUME] = vol.coerceIn(0f, 1f) }
+    }
+
+    suspend fun updateAudioEnhancements(clarity: Boolean, warmth: Boolean, softReverb: Boolean) {
+        context.dataStore.edit {
+            it[Keys.AUDIO_CLARITY] = clarity
+            it[Keys.AUDIO_WARMTH] = warmth
+            it[Keys.AUDIO_REVERB] = softReverb
+        }
     }
 
     suspend fun updatePrayerAlertMode(mode: PrayerAlertMode) {
