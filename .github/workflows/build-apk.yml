@@ -96,7 +96,11 @@ jobs:
             echo "Found app/google-services.json."
           elif [ -n "$GOOGLE_SERVICES_JSON_BASE64" ]; then
             echo "Restoring app/google-services.json from GOOGLE_SERVICES_JSON_BASE64 secret..."
-            printf '%s' "$GOOGLE_SERVICES_JSON_BASE64" | base64 --decode > app/google-services.json
+            printf '%s' "$GOOGLE_SERVICES_JSON_BASE64" | tr -d '[:space:]' | base64 --decode > app/google-services.json
+            if [ ! -s "app/google-services.json" ]; then
+              echo "::error::Decoded app/google-services.json is empty. Check GOOGLE_SERVICES_JSON_BASE64 secret."
+              exit 1
+            fi
           else
             echo "::warning::app/google-services.json is missing. Without it (or the GOOGLE_SERVICES_JSON_BASE64 secret), Firebase AI Logic ('اسأل الشيخ' and 'الدعاء حسب حاجتك') will report FirebaseApp not initialized at runtime."
           fi
@@ -104,12 +108,43 @@ jobs:
       - name: Run Unit Tests
         run: ./gradlew :app:testDebugUnitTest --stacktrace
 
+      - name: Print Unit Test Failure Details
+        if: failure()
+        shell: bash
+        run: |
+          shopt -s nullglob
+          XML_FILES=(app/build/test-results/testDebugUnitTest/TEST-*.xml)
+          if [ ${#XML_FILES[@]} -eq 0 ]; then
+            echo "No XML test results found — failure occurred before unit tests executed (e.g. compilation, resources, or SDK setup)."
+            exit 0
+          fi
+          python3 - "${XML_FILES[@]}" <<'PY'
+          import sys, xml.etree.ElementTree as ET
+          found = False
+          for path in sys.argv[1:]:
+              tree = ET.parse(path)
+              root = tree.getroot()
+              for tc in root.findall("testcase"):
+                  for tag in ("failure", "error"):
+                      el = tc.find(tag)
+                      if el is not None:
+                          found = True
+                          print(f"=== FAILED: {tc.attrib.get('classname')} :: {tc.attrib.get('name')} ({tag}) ===")
+                          print(el.attrib.get("message", ""))
+                          if el.text:
+                              print(el.text.strip())
+          if not found:
+              print("All generated XML test results passed; check Gradle output above for the failure.")
+          PY
+
       - name: Upload Unit Test Report
         if: always()
         uses: actions/upload-artifact@v4
         with:
           name: unit-test-report
-          path: app/build/reports/tests/testDebugUnitTest/
+          path: |
+            app/build/reports/tests/testDebugUnitTest/
+            app/build/test-results/testDebugUnitTest/
           if-no-files-found: ignore
           retention-days: 7
 
